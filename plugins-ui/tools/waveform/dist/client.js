@@ -3428,6 +3428,28 @@ window.__ModuleLoader__.load({
           setError(failure instanceof Error ? failure.message : "\u65E0\u6CD5\u52A0\u8F7D\u6CE2\u5F62\u5DE5\u5177");
         }
         body.classList.add("event-panel-collapsed");
+        const hide = (element) => {
+          if (element) element.style.setProperty("display", "none", "important");
+        };
+        const applyLayout = () => {
+          const scanAnchor = body.querySelector("#scan-profile");
+          if (scanAnchor) {
+            let box = scanAnchor;
+            while (box && box !== body) {
+              if (box.querySelector("#scan-all") && box.querySelector("#scan-window")) break;
+              box = box.parentElement;
+            }
+            hide(box && box !== body ? box : scanAnchor.parentElement);
+          }
+          hide(body.querySelector("#event-panel"));
+          hide(body.querySelector("#event-panel-backdrop"));
+          hide(body.querySelector(".results-switch-row"));
+          hide(body.querySelector("#external-tools"));
+          hide(body.querySelector("#scan-result"));
+          const workspace = body.querySelector(".workspace");
+          if (workspace) workspace.style.gridTemplateColumns = "235px minmax(0, 1fr)";
+        };
+        applyLayout();
         let lastKey = "";
         const paintOverlay = () => {
           const api = globalThis.__somnusWave;
@@ -3520,7 +3542,10 @@ window.__ModuleLoader__.load({
         };
         runDetectorRef.current = runDetector;
         interval(() => {
-          if (visible) paintOverlay();
+          if (visible) {
+            applyLayout();
+            paintOverlay();
+          }
         }, 150);
         const observer = new ResizeObserver(() => {
           if (!abort.signal.aborted) resizes.forEach((listener) => listener(new Event("resize")));

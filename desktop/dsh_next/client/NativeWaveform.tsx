@@ -161,6 +161,31 @@ export function NativeWaveform({ active }: { active: boolean }) {
      * 同时加 event-panel-collapsed，让工作区变成两栏、波形占满宽度。 */
     body.classList.add('event-panel-collapsed')
 
+    /* 只保留画图：用 display:none 隐藏内置筛查与事件面板。
+     * 不删除节点——页面脚本仍会读取这些控件，删掉会抛 null。 */
+    const hide = (element: Element | null | undefined) => {
+      if (element) (element as HTMLElement).style.setProperty('display', 'none', 'important')
+    }
+    const applyLayout = () => {
+      const scanAnchor = body.querySelector('#scan-profile')
+      if (scanAnchor) {
+        let box: Element | null = scanAnchor
+        while (box && box !== body) {
+          if (box.querySelector('#scan-all') && box.querySelector('#scan-window')) break
+          box = box.parentElement
+        }
+        hide(box && box !== body ? box : scanAnchor.parentElement)
+      }
+      hide(body.querySelector('#event-panel'))
+      hide(body.querySelector('#event-panel-backdrop'))
+      hide(body.querySelector('.results-switch-row'))
+      hide(body.querySelector('#external-tools'))
+      hide(body.querySelector('#scan-result'))
+      const workspace = body.querySelector('.workspace') as HTMLElement | null
+      if (workspace) workspace.style.gridTemplateColumns = '235px minmax(0, 1fr)'
+    }
+    applyLayout()
+
 
     let lastKey = ''
     const paintOverlay = () => {
@@ -259,7 +284,7 @@ export function NativeWaveform({ active }: { active: boolean }) {
     }
 
     runDetectorRef.current = runDetector
-    interval(() => { if (visible) paintOverlay() }, 150)
+    interval(() => { if (visible) { applyLayout(); paintOverlay() } }, 150)
     const observer = new ResizeObserver(() => { if (!abort.signal.aborted) resizes.forEach(listener => listener(new Event('resize'))) })
     observer.observe(container)
     return () => {
