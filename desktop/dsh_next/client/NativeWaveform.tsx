@@ -13,6 +13,30 @@ export function NativeWaveform({ active }: { active: boolean }) {
   const [markStatus, setMarkStatus] = useState('')
   const marks = useRef<{ start: number; end: number; cause: string; cls: string }[]>([])
   const marksDirty = useRef(true)
+
+  const loadMarks = async (file: File) => {
+    try {
+      const text = await file.text()
+      const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean)
+      if (lines.length < 2) { setMarkStatus('文件里没有数据行'); return }
+      const header = lines[0].split(',').map(name => name.trim())
+      const index = (name: string) => header.indexOf(name)
+      const iStart = index('start_s'), iEnd = index('end_s')
+      const iCause = index('cause'), iCls = index('duration_class')
+      if (iStart < 0 || iEnd < 0) { setMarkStatus('缺少 start_s / end_s 列'); return }
+      const parsed = lines.slice(1).map(line => {
+        const cells = line.split(',')
+        const start = Number(cells[iStart]), end = Number(cells[iEnd])
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return undefined
+        return { start, end, cause: iCause >= 0 ? (cells[iCause] || '') : '', cls: iCls >= 0 ? (cells[iCls] || '') : '' }
+      }).filter((item): item is { start: number; end: number; cause: string; cls: string } => item !== undefined)
+      marks.current = parsed
+      marksDirty.current = true
+      setMarkStatus('已叠加 ' + parsed.length + ' 个事件（' + file.name + '）')
+    } catch (failure) {
+      setMarkStatus(failure instanceof Error ? failure.message : '读取失败')
+    }
+  }
   useEffect(() => {
     const container = host.current!
     const shadow = container.shadowRoot || container.attachShadow({ mode: 'open' })

@@ -3252,6 +3252,35 @@ window.__ModuleLoader__.load({
       const [markStatus, setMarkStatus] = (0, import_react.useState)("");
       const marks = (0, import_react.useRef)([]);
       const marksDirty = (0, import_react.useRef)(true);
+      const loadMarks = async (file) => {
+        try {
+          const text = await file.text();
+          const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
+          if (lines.length < 2) {
+            setMarkStatus("\u6587\u4EF6\u91CC\u6CA1\u6709\u6570\u636E\u884C");
+            return;
+          }
+          const header = lines[0].split(",").map((name) => name.trim());
+          const index = (name) => header.indexOf(name);
+          const iStart = index("start_s"), iEnd = index("end_s");
+          const iCause = index("cause"), iCls = index("duration_class");
+          if (iStart < 0 || iEnd < 0) {
+            setMarkStatus("\u7F3A\u5C11 start_s / end_s \u5217");
+            return;
+          }
+          const parsed = lines.slice(1).map((line) => {
+            const cells = line.split(",");
+            const start = Number(cells[iStart]), end = Number(cells[iEnd]);
+            if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return void 0;
+            return { start, end, cause: iCause >= 0 ? cells[iCause] || "" : "", cls: iCls >= 0 ? cells[iCls] || "" : "" };
+          }).filter((item) => item !== void 0);
+          marks.current = parsed;
+          marksDirty.current = true;
+          setMarkStatus("\u5DF2\u53E0\u52A0 " + parsed.length + " \u4E2A\u4E8B\u4EF6\uFF08" + file.name + "\uFF09");
+        } catch (failure) {
+          setMarkStatus(failure instanceof Error ? failure.message : "\u8BFB\u53D6\u5931\u8D25");
+        }
+      };
       (0, import_react.useEffect)(() => {
         const container = host.current;
         const shadow = container.shadowRoot || container.attachShadow({ mode: "open" });
