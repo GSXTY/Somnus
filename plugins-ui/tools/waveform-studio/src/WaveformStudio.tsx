@@ -3,6 +3,7 @@ import {
   COLORS, lowerBound, makeClock, parseMarks, readDataset,
   type Dataset, type Mark,
 } from './csvDataset'
+import { WaveCanvas } from './WaveCanvas'
 
 /**
  * CSV 数据可视化（多通道波形）。
@@ -258,82 +259,21 @@ export function WaveformStudio() {
             <b>把 CSV 拖进来，或点「导入 CSV」</b>
             <span>按原始采样全分辨率绘制（与 Detector 同一套时基）；滚轮缩放、拖动平移</span>
           </div>}
-          {chart && <svg ref={plotRef} viewBox={`0 0 ${plotWidth} ${chart.height}`} style={{ height: chart.height }}
-            onWheel={event => {
-              const rect = plotRef.current?.getBoundingClientRect()
-              if (!rect) return
-              const ratio = (event.clientX - rect.left) / rect.width
-              zoom(event.deltaY > 0 ? 1.25 : 0.8, viewport.from + (viewport.to - viewport.from) * ratio)
-            }}
-            onPointerDown={event => {
-              dragRef.current = { x: event.clientX, from: viewport.from, to: viewport.to }
-              event.currentTarget.setPointerCapture(event.pointerId)
-            }}
-            onPointerUp={event => {
-              dragRef.current = undefined
-              event.currentTarget.releasePointerCapture(event.pointerId)
-            }}
-            onPointerMove={event => {
-              const rect = plotRef.current?.getBoundingClientRect()
-              if (!rect) return
-              const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-              if (dragRef.current) {
-                const perPixel = (dragRef.current.to - dragRef.current.from) / rect.width
-                pan((dragRef.current.x - event.clientX) * perPixel)
-                return
-              }
-              setHover({ ratio, time: viewport.from + (viewport.to - viewport.from) * ratio })
-            }}
-            onPointerLeave={() => { dragRef.current = undefined; setHover(undefined) }}>
-
-            {chart.tracks.map(track => <g key={track.name}>
-              <rect x={plotLeft} y={track.top} width={plotRight - plotLeft} height={TRACK_HEIGHT}
-                fill="transparent" stroke="currentColor" strokeOpacity=".08" />
-              {track.ticks.map((tick, index) => <text key={index} x={plotLeft - 6} y={tick.y + 3.5}
-                textAnchor="end" fontSize="9.5" fontFamily="Consolas, monospace"
-                fill="currentColor" opacity=".55">
-                {Math.abs(tick.value) >= 100 ? tick.value.toFixed(0) : tick.value.toFixed(1)}
-              </text>)}
-              <g stroke={track.color} strokeWidth="1.4" vectorEffect="non-scaling-stroke" shapeRendering="crispEdges">
-                {track.path
-                  ? <path d={track.path} fill="none" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
-                  : track.bars.map(bar => <line key={bar.x} x1={bar.x} x2={bar.x} y1={bar.top} y2={bar.bottom} />)}
-              </g>
-              <text x={plotRight - 4} y={track.top + 12} textAnchor="end" fontSize="10"
-                fill={track.color} opacity=".9">{track.name}</text>
-            </g>)}
-
-            {marks.map((mark, index) => {
-              if (mark.end < viewport.from || mark.start > viewport.to) return null
-              const left = Math.max(plotLeft, chart.x(mark.start))
-              const right = Math.min(plotRight, chart.x(mark.end))
-              const active = index === selected
-              const color = mark.cause === 'device_associated' ? 'var(--ws-amber, #b7791f)' : 'var(--ws-accent, #2f7d6b)'
-              return <g key={index} onClick={() => focusMark(index)} style={{ cursor: 'pointer' }}>
-                <rect x={left} y={0} width={Math.max(2, right - left)} height={chart.height - AXIS_HEIGHT}
-                  fill={color} fillOpacity={active ? 0.14 : 0.06}
-                  stroke={color} strokeWidth={active ? 1.6 : 1}
-                  strokeDasharray={mark.durationClass === 'truncated' ? '3 3'
-                    : mark.durationClass === 'short' ? '6 4' : undefined} />
-              </g>
+          {dataset && shown.length > 0 && <WaveCanvas
+            dataset={dataset}
+            tracks={shown}
+            viewport={viewport}
+            marks={marks}
+            selected={selected}
+            hoverRatio={hover?.ratio}
+            clock={clock}
+            onZoom={zoom}
+            onPan={pan}
+            onHover={ratio => setHover(ratio === undefined ? undefined : {
+              ratio, time: viewport.from + (viewport.to - viewport.from) * ratio,
             })}
-
-            {hover && <line x1={plotLeft + (plotRight - plotLeft) * hover.ratio}
-              x2={plotLeft + (plotRight - plotLeft) * hover.ratio}
-              y1={0} y2={chart.height - AXIS_HEIGHT} stroke="currentColor" strokeWidth="1.1" opacity=".28" />}
-
-            <g fill="currentColor" opacity=".55" fontSize="10" fontFamily="Consolas, monospace">
-              {[0, 0.2, 0.4, 0.6, 0.8, 1].map(part => <text key={part}
-                x={plotLeft + (plotRight - plotLeft) * part} y={chart.height - 6}
-                textAnchor={part === 0 ? 'start' : part === 1 ? 'end' : 'middle'}>
-                {clock(viewport.from + (viewport.to - viewport.from) * part)}
-              </text>)}
-            </g>
-            {hover && <text x={Math.min(plotRight - 80, plotLeft + (plotRight - plotLeft) * hover.ratio + 5)}
-              y={12} fontSize="10.5" fontFamily="Consolas, monospace" fill="currentColor" opacity=".8">
-              {clock(hover.time)}
-            </text>}
-          </svg>}
+            onSelect={focusMark}
+          />}
         </div>
 
         <div className="ws-list-head">

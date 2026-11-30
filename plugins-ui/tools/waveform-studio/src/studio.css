@@ -433,3 +433,21 @@
 /* 全屏看图：隐藏右侧事件面板与通道行，把宽度全给波形 */
 .waveform-studio[data-full='true'] .ws-panel { display: none; }
 .waveform-studio[data-full='true'] .ws-body { grid-template-columns: minmax(0, 1fr); }
+
+/* Canvas 绘图层（与内置波形页一致的做法） */
+.waveform-studio .wc-stack { position: relative; width: 100%; }
+.waveform-studio .wc-tracks { display: block; }
+.waveform-studio .wc-track {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+.waveform-studio .wc-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
