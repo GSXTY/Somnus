@@ -140,6 +140,15 @@ function fit(c){const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(
 function bound(a,b){const total=Math.max(meta.duration,1),width=Math.min(total,Math.max(1,b-a));a=Math.max(0,Math.min(a,total-width));return [a,a+width]}
 function scheduleRender(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;render();drawOverview()})}
 function setView(a,b,delay=120){if(!meta)return;view=bound(a,b);hover=null;$('range').textContent=clock(view[0])+' — '+clock(view[1])+' · '+(view[1]-view[0]).toFixed(1)+' 秒';scheduleRender();clearTimeout(timer);if(!drag)timer=setTimeout(loadWave,delay)}
+// Somnus 插件挂载点：只读暴露当前视口与时钟基准，供外部叠加 Detector 标记；不改变页面行为。
+try {
+  globalThis.__somnusWave = {
+    view: () => (Array.isArray(view) ? [view[0], view[1]] : null),
+    setView: (a, b) => setView(a, b),
+    baseSecond: () => (typeof baseSecond === 'number' ? baseSecond : 0),
+    duration: () => (meta ? (meta.raw_duration || meta.duration || 0) : 0),
+  }
+} catch (error) { /* 挂载点失败不影响页面 */ }
 function cacheCovers(){return cache&&cache.key===selectionKey()&&cache.start<=view[0]&&cache.end>=view[1]&&cache.width<=3*(view[1]-view[0])&&cache.pixels>=$('plots').clientWidth*.8}
 async function loadWave(force=false){
  if(!meta)return;
@@ -757,19 +766,4 @@ if(embeddedAnalysis){
  close.onclick=()=>{setChannelsOpen(false);toggle.focus()};
  narrow?.addEventListener?.('change',updateChannels);
  updateChannels();
-}
-
-/* --- Somnus 插件挂载点（只读 + 视图定位，供叠加 Detector 标记） ---
- * 只暴露当前视口、起始时钟和 setView；不改变页面自身任何行为。
- * 插件侧用 100ms 轮询比对视口来重画自己的叠加层，因此不需要改 render()。
- */
-try {
-  globalThis.__somnusWave = {
-    view: () => (typeof view !== 'undefined' && Array.isArray(view) ? [view[0], view[1]] : null),
-    setView: (a, b) => { if (typeof setView === 'function') setView(a, b) },
-    baseSecond: () => (typeof baseSecond === 'number' ? baseSecond : 0),
-    duration: () => (typeof meta !== 'undefined' && meta ? (meta.raw_duration || meta.duration || 0) : 0),
-  }
-} catch (error) {
-  /* 挂载点失败不影响页面本身 */
 }

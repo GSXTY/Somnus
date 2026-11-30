@@ -9,6 +9,7 @@
  */
 import { NativeWaveform } from '../../../../desktop/dsh_next/client/NativeWaveform'
 import nativeToolsCss from '../../../../desktop/dsh_next/client/native-tools.css'
+import marksCss from '../../../../desktop/dsh_next/client/native-waveform-marks.css'
 
 const PANEL_ID = 'plugin-tool-waveform'
 const LOCALE = 'somnus-tool-waveform'
@@ -36,7 +37,7 @@ function injectStyles(): () => void {
   const style = document.createElement('style')
   style.dataset.somnusToolWaveform = 'styles'
   // NativeWaveform 自带 shadow DOM 内的样式，这里只需要工具页外壳的基础样式。
-  style.textContent = nativeToolsCss
+  style.textContent = [nativeToolsCss, marksCss].join("\n")
   document.head.appendChild(style)
   return () => { style.remove() }
 }

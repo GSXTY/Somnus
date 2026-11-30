@@ -1,0 +1,27 @@
+/* Detector 事件叠加工具条（配合 NativeWaveform 的叠加层） */
+.somnus-waveform-marks {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l1, #dfede5);
+  border-radius: 8px;
+  margin-bottom: 8px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  font-size: 12px;
+}
+.somnus-waveform-marks-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l1, #c4dacc);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, #173a2e);
+  font-size: 12px;
+  cursor: pointer;
+}
+.somnus-waveform-marks-btn:hover { border-color: var(--dsw-alias-brand-primary, #2f7d6b); }
+.somnus-waveform-marks-note { color: var(--dsw-alias-label-secondary, #4f6a61); }

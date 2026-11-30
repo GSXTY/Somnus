@@ -10,6 +10,9 @@ export function NativeWaveform({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const visibility = useRef<(active: boolean) => void>()
   const [error, setError] = useState('')
+  const [markStatus, setMarkStatus] = useState('')
+  const marks = useRef<{ start: number; end: number; cause: string; cls: string }[]>([])
+  const marksDirty = useRef(true)
   useEffect(() => {
     const container = host.current!
     const shadow = container.shadowRoot || container.attachShadow({ mode: 'open' })
@@ -27,6 +30,8 @@ export function NativeWaveform({ active }: { active: boolean }) {
     style.textContent = styles.replace(/:root/g, ':host').replace(/\bbody\b/g, '.events-page').replace(/\bhtml\b/g, ':host') + `
       :host {display:block;min-width:0;--text:var(--dsw-alias-label-primary);--muted:var(--dsw-alias-label-secondary);--border:var(--dsw-alias-border-l1);--primary:var(--dsw-alias-brand-primary);--bg:var(--dsw-alias-bg-base);--hover:var(--dsw-alias-bg-layer-2);--selected:var(--dsw-alias-interactive-bg-active)}
       .events-page {background:var(--dsw-alias-bg-base);color:var(--text)}
+      .events-page .wave-wrap {position:relative}
+      .events-page .somnus-wave-overlay {position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:5}
       .events-page.analysis-embedded {position:relative!important}
       .events-page.analysis-embedded .channel-sidebar {position:absolute!important;inset:0 auto 0 0!important;width:186px!important;height:100%!important;max-height:none!important;grid-column:auto!important;grid-row:auto!important;border-radius:0!important}
       .events-page.analysis-embedded > .sidebar, .events-page.analysis-embedded .events-global-header {display:none!important}
@@ -108,6 +113,58 @@ export function NativeWaveform({ active }: { active: boolean }) {
         messages.forEach(listener => listener(event))
       }
     } catch (failure) { setError(failure instanceof Error ? failure.message : '无法加载波形工具') }
+
+    /* Detector 事件叠加层：页面自己负责绘制；这里只按它暴露的视口画事件框。
+     * 映射与页面一致：左边距 68，右边距 16（见 viewer.js 的 pointer()）。 */
+    let lastKey = ''
+    const paintOverlay = () => {
+      const api = (globalThis as unknown as { __somnusWave?: {
+        view?: () => [number, number] | null
+      } }).__somnusWave
+      const view = api?.view?.()
+      if (!view) return
+      const key = view.join(':') + '|' + marks.current.length + '|' + (marksDirty.current ? '1' : '0')
+      if (key === lastKey) return
+      lastKey = key
+      marksDirty.current = false
+      const wraps = body.querySelectorAll('.wave-wrap')
+      wraps.forEach(wrap => {
+        const width = (wrap as HTMLElement).clientWidth
+        const height = (wrap as HTMLElement).clientHeight
+        if (!width || !height) return
+        let canvas = wrap.querySelector('canvas.somnus-wave-overlay') as HTMLCanvasElement | null
+        if (!canvas) {
+          canvas = document.createElement('canvas')
+          canvas.className = 'somnus-wave-overlay'
+          wrap.append(canvas)
+        }
+        const dpr = Math.min(window.devicePixelRatio || 1, 3)
+        if (canvas.width !== Math.round(width * dpr)) canvas.width = Math.round(width * dpr)
+        if (canvas.height !== Math.round(height * dpr)) canvas.height = Math.round(height * dpr)
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        ctx.clearRect(0, 0, width, height)
+        const span = view[1] - view[0]
+        if (!(span > 0)) return
+        const plot = width - 84
+        const x = (seconds: number) => 68 + ((seconds - view[0]) / span) * plot
+        for (const mark of marks.current) {
+          if (mark.end < view[0] || mark.start > view[1]) continue
+          const left = Math.max(68, x(mark.start))
+          const right = Math.min(width - 16, x(mark.end))
+          const device = mark.cause === 'device_associated'
+          ctx.fillStyle = device ? 'rgba(183,121,31,.14)' : 'rgba(47,125,107,.12)'
+          ctx.fillRect(left, 0, Math.max(2, right - left), height)
+          ctx.strokeStyle = device ? '#b7791f' : '#2f7d6b'
+          ctx.lineWidth = 1.4
+          ctx.setLineDash(mark.cls === 'truncated' ? [3, 3] : mark.cls === 'short' ? [6, 4] : [])
+          ctx.strokeRect(left + 0.5, 0.5, Math.max(2, right - left) - 1, height - 1)
+          ctx.setLineDash([])
+        }
+      })
+    }
+    interval(() => { if (visible) paintOverlay() }, 150)
     const observer = new ResizeObserver(() => { if (!abort.signal.aborted) resizes.forEach(listener => listener(new Event('resize'))) })
     observer.observe(container)
     return () => {
@@ -118,5 +175,18 @@ export function NativeWaveform({ active }: { active: boolean }) {
     }
   }, [])
   useEffect(() => { visibility.current?.(active) }, [active])
-  return <>{error && <p role="alert">{error}</p>}<div ref={host} className="somnus-native-waveform" /></>
+  return <>
+    <div className="somnus-waveform-marks">
+      <label className="somnus-waveform-marks-btn">
+        叠加 Detector 事件表
+        <input type="file" accept=".csv" hidden
+          onChange={event => { const file = event.target.files?.[0]; if (file) void loadMarks(file); event.target.value = '' }} />
+      </label>
+      {markStatus && <span className="somnus-waveform-marks-note">{markStatus}</span>}
+      {marks.current.length > 0 && <button type="button" className="somnus-waveform-marks-btn"
+        onClick={() => { marks.current = []; marksDirty.current = true; setMarkStatus('已清除叠加') }}>清除</button>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <div ref={host} className="somnus-native-waveform" />
+  </>
 }
