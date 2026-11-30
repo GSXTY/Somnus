@@ -217,6 +217,12 @@ window.__ModuleLoader__.load({
     }
 
     // src/WaveformStudio.tsx
+    var PLOT_LEFT = 64;
+    var PLOT_RIGHT = 980;
+    var TRACK_HEIGHT = 156;
+    var TRACK_GAP = 18;
+    var AXIS_HEIGHT = 26;
+    var VIEW_WIDTH = 1e3;
     var MIN_SPAN = 0.5;
     var CLASS_LABEL = {
       complete: "\u5B8C\u6574 >10s",
@@ -250,11 +256,12 @@ window.__ModuleLoader__.load({
         setMarkSource("");
         setSelected(-1);
         try {
-          const data = await readDataset(file, (text) => setNotice(text));
+          const parsed = await readDataset(file, (text) => setNotice(text));
+          const data = parsed.dataset;
           setDataset(data);
           setHidden([]);
           setViewport({ from: 0, to: data.duration || 60 });
-          setNotice(`${data.name} \xB7 ${data.duration.toFixed(1)} \u79D2 \xB7 ${data.tracks.length} \u4E2A\u901A\u9053 \xB7 \u5168\u5206\u8FA8\u7387\u7ED8\u5236`);
+          setNotice(`${data.name} \xB7 ${data.duration.toFixed(1)} \u79D2 \xB7 ${data.tracks.length} \u4E2A\u901A\u9053 \xB7 ${parsed.rows} \u884C / ${(parsed.milliseconds / 1e3).toFixed(1)} s \u89E3\u6790`);
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : "\u89E3\u6790 CSV \u5931\u8D25");
           setDataset(void 0);

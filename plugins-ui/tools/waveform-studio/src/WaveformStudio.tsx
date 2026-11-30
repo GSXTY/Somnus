@@ -16,6 +16,13 @@ import {
  * 检测不在本工具内进行：叠加 Detector 的 reviewed_events.csv，或调用 /api/expert/runs。
  */
 
+const PLOT_LEFT = 64
+const PLOT_RIGHT = 980
+const TRACK_HEIGHT = 156
+const TRACK_GAP = 18
+const AXIS_HEIGHT = 26
+const VIEW_WIDTH = 1000
+
 const MIN_SPAN = 0.5
 
 const CLASS_LABEL: Record<string, string> = {
@@ -50,11 +57,12 @@ export function WaveformStudio() {
   const importCsv = useCallback(async (file: File) => {
     setBusy('import'); setError(''); setNotice(''); setMarks([]); setMarkSource(''); setSelected(-1)
     try {
-      const data = await readDataset(file, text => setNotice(text))
+      const parsed = await readDataset(file, text => setNotice(text))
+      const data = parsed.dataset
       setDataset(data)
       setHidden([])
       setViewport({ from: 0, to: data.duration || 60 })
-      setNotice(`${data.name} · ${data.duration.toFixed(1)} 秒 · ${data.tracks.length} 个通道 · 全分辨率绘制`)
+      setNotice(`${data.name} · ${data.duration.toFixed(1)} 秒 · ${data.tracks.length} 个通道 · ${parsed.rows} 行 / ${(parsed.milliseconds / 1000).toFixed(1)} s 解析`)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '解析 CSV 失败')
       setDataset(undefined)
