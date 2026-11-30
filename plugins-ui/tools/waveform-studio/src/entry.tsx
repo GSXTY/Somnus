@@ -63,7 +63,7 @@ export function apply(ctx: ClientContext): void {
       title: '波形查看器（新版）',
       hint: '手动导入 CSV，逐事件查看证据',
       prereq: 'files',
-      icon: 'waveform',
+      icon: 'wave',
       panelKey: PANEL_ID,
       order: 4,
     }), 'somnus tool card: waveform-studio')

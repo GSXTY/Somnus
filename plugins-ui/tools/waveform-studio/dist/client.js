@@ -623,7 +623,7 @@ window.__ModuleLoader__.load({
           title: "\u6CE2\u5F62\u67E5\u770B\u5668\uFF08\u65B0\u7248\uFF09",
           hint: "\u624B\u52A8\u5BFC\u5165 CSV\uFF0C\u9010\u4E8B\u4EF6\u67E5\u770B\u8BC1\u636E",
           prereq: "files",
-          icon: "waveform",
+          icon: "wave",
           panelKey: PANEL_ID,
           order: 4
         }), "somnus tool card: waveform-studio");
