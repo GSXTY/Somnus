@@ -146,8 +146,8 @@ window.__ModuleLoader__.load({
     }
     var PLOT_LEFT = 58;
     var PLOT_RIGHT = 986;
-    var TRACK_HEIGHT = 84;
-    var TRACK_GAP = 14;
+    var TRACK_HEIGHT = 156;
+    var TRACK_GAP = 18;
     var AXIS_HEIGHT = 26;
     var MIN_SPAN = 3;
     function pickTracks(channels) {
@@ -340,7 +340,22 @@ window.__ModuleLoader__.load({
           max += pad;
           const top = index * (TRACK_HEIGHT + TRACK_GAP);
           const y = (value) => top + TRACK_HEIGHT - (value - min) / (max - min) * TRACK_HEIGHT;
-          const bars = [...columns.entries()].map(([column, range]) => ({
+          const secondsPerPoint = span / Math.max(1, points.length);
+          const sparse = secondsPerPoint < 1.5;
+          let path = "";
+          if (sparse) {
+            let pen = false;
+            for (const [at, value] of points) {
+              if (typeof value !== "number" || !Number.isFinite(value)) {
+                pen = false;
+                continue;
+              }
+              if (at < viewport.from || at > viewport.to) continue;
+              path += `${pen ? " L" : " M"}${x(at).toFixed(1)},${y(value).toFixed(1)}`;
+              pen = true;
+            }
+          }
+          const bars = sparse ? [] : [...columns.entries()].map(([column, range]) => ({
             x: PLOT_LEFT + column,
             top: y(range.max),
             bottom: y(range.min)
@@ -354,6 +369,7 @@ window.__ModuleLoader__.load({
             top,
             y,
             bars,
+            path,
             ticks,
             unit: meta?.channel_units?.[name] ?? "",
             color: COLORS[tracks.indexOf(name) % COLORS.length]
@@ -522,6 +538,7 @@ window.__ModuleLoader__.load({
             ref: plotRef,
             viewBox: `0 0 1000 ${chart.height}`,
             preserveAspectRatio: "none",
+            style: { height: chart.height },
             onWheel: (event) => {
               const rect = plotRef.current?.getBoundingClientRect();
               if (!rect) return;
@@ -587,7 +604,7 @@ window.__ModuleLoader__.load({
               opacity: ".45"
             },
             track.unit
-          ), /* @__PURE__ */ React.createElement("g", { stroke: track.color, strokeWidth: "1", vectorEffect: "non-scaling-stroke" }, track.bars.map((bar) => /* @__PURE__ */ React.createElement("line", { key: bar.x, x1: bar.x, x2: bar.x, y1: bar.top, y2: bar.bottom }))), /* @__PURE__ */ React.createElement(
+          ), /* @__PURE__ */ React.createElement("g", { stroke: track.color, strokeWidth: "1", vectorEffect: "non-scaling-stroke" }, track.path ? /* @__PURE__ */ React.createElement("path", { d: track.path, fill: "none", strokeWidth: "1.2", strokeLinejoin: "round" }) : track.bars.map((bar) => /* @__PURE__ */ React.createElement("line", { key: bar.x, x1: bar.x, x2: bar.x, y1: bar.top, y2: bar.bottom }))), /* @__PURE__ */ React.createElement(
             "text",
             {
               x: PLOT_RIGHT - 4,
@@ -826,17 +843,17 @@ window.__ModuleLoader__.load({
       position: relative;
       flex: 1 1 auto;
       min-height: 0;
-      overflow: hidden;
-      padding: 6px 10px 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 6px 10px 8px;
       border-bottom: 1px solid var(--ws-border);
     }
     .waveform-studio .ws-canvas svg {
       display: block;
       width: 100%;
-      height: 100%;
       color: var(--ws-faint);
     }
-    .waveform-studio .ws-list { flex: 0 1 auto; max-height: 34%; min-height: 64px; overflow: auto; }
+    .waveform-studio .ws-list { flex: 0 0 auto; max-height: 26%; min-height: 64px; overflow: auto; }
     .waveform-studio .ws-empty { position: absolute; inset: 0; }
     .waveform-studio .ws-empty {
       position: absolute;
@@ -1101,7 +1118,7 @@ window.__ModuleLoader__.load({
     .waveform-studio .ws-channel[data-off='true'] { opacity: .42; }
     .waveform-studio .ws-channel:hover { border-color: var(--ws-accent); }
     .waveform-studio .ws-canvas { padding: 8px 10px 0; }
-    .waveform-studio .ws-canvas svg { height: auto; max-height: 74vh; }
+    .waveform-studio .ws-canvas svg { display: block; }
     `;
 
     // src/entry.tsx

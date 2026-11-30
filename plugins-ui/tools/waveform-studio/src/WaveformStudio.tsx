@@ -136,8 +136,8 @@ function makeClock(start: string | undefined) {
 
 const PLOT_LEFT = 58
 const PLOT_RIGHT = 986
-const TRACK_HEIGHT = 84
-const TRACK_GAP = 14
+const TRACK_HEIGHT = 156
+const TRACK_GAP = 18
 const AXIS_HEIGHT = 26
 const MIN_SPAN = 3
 
@@ -314,7 +314,20 @@ export function WaveformStudio() {
       min -= pad; max += pad
       const top = index * (TRACK_HEIGHT + TRACK_GAP)
       const y = (value: number) => top + TRACK_HEIGHT - ((value - min) / (max - min)) * TRACK_HEIGHT
-      const bars = [...columns.entries()].map(([column, range]) => ({
+      // 每个点覆盖的时间 < 1.5 秒（放大后）就画连续折线；整夜跨度按列取最小/最大画竖线。
+      const secondsPerPoint = span / Math.max(1, points.length)
+      const sparse = secondsPerPoint < 1.5
+      let path = ''
+      if (sparse) {
+        let pen = false
+        for (const [at, value] of points) {
+          if (typeof value !== 'number' || !Number.isFinite(value)) { pen = false; continue }
+          if (at < viewport.from || at > viewport.to) continue
+          path += `${pen ? ' L' : ' M'}${x(at).toFixed(1)},${y(value).toFixed(1)}`
+          pen = true
+        }
+      }
+      const bars = sparse ? [] : [...columns.entries()].map(([column, range]) => ({
         x: PLOT_LEFT + column, top: y(range.max), bottom: y(range.min),
       }))
       const ticks = [0, 0.5, 1].map(part => {
@@ -322,7 +335,7 @@ export function WaveformStudio() {
         return { value, y: top + TRACK_HEIGHT * part }
       })
       return {
-        name, top, y, bars, ticks,
+        name, top, y, bars, path, ticks,
         unit: meta?.channel_units?.[name] ?? '',
         color: COLORS[tracks.indexOf(name) % COLORS.length],
       }
@@ -444,7 +457,7 @@ export function WaveformStudio() {
             <span>多通道纵向排列；滚轮缩放、拖动平移；再叠加 Detector 的事件</span>
           </div>}
           {meta && !chart && <div className="ws-empty"><b>正在读取波形…</b></div>}
-          {chart && <svg ref={plotRef} viewBox={`0 0 1000 ${chart.height}`} preserveAspectRatio="none"
+          {chart && <svg ref={plotRef} viewBox={`0 0 1000 ${chart.height}`} preserveAspectRatio="none" style={{ height: chart.height }}
             onWheel={event => {
               const rect = plotRef.current?.getBoundingClientRect()
               if (!rect) return
@@ -485,7 +498,9 @@ export function WaveformStudio() {
               <text x={PLOT_LEFT - 6} y={track.top + 12} textAnchor="end" fontSize="9.5"
                 fill="currentColor" opacity=".45">{track.unit}</text>
               <g stroke={track.color} strokeWidth="1" vectorEffect="non-scaling-stroke">
-                {track.bars.map(bar => <line key={bar.x} x1={bar.x} x2={bar.x} y1={bar.top} y2={bar.bottom} />)}
+                {track.path
+                  ? <path d={track.path} fill="none" strokeWidth="1.2" strokeLinejoin="round" />
+                  : track.bars.map(bar => <line key={bar.x} x1={bar.x} x2={bar.x} y1={bar.top} y2={bar.bottom} />)}
               </g>
               <text x={PLOT_RIGHT - 4} y={track.top + 12} textAnchor="end" fontSize="10"
                 fill={track.color} opacity=".9">{track.name}</text>
