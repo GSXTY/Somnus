@@ -435,18 +435,9 @@ export function NativeDocumentLibrary() {
     <div className="sd-nav-backdrop" aria-hidden="true" onClick={() => setNavOpen(false)} />
     <div className="sd-detail-backdrop" aria-hidden="true" onClick={() => setDetailOpen(false)} />
 
-    <div className="sd-app">
+    <div className="sd-panel">
       {/* 左栏：个人/共享切换 + 目录树（无收藏/最近） */}
       <aside className="sd-rail" aria-label="文档空间与目录">
-        <div className="sd-brand">
-          <span className="sd-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 13h4l2-5 3 9 2.5-6 2 2H21" />
-            </svg>
-          </span>
-          <span className="sd-brand-name">Somnus</span>
-          <span className="sd-brand-tag">DOCS</span>
-        </div>
         <div className="sd-rail-scroll">
           <div className="sd-rail-label">文档空间</div>
           {(['private', 'shared'] as const).map(value => <button type="button" key={value}
@@ -495,30 +486,15 @@ export function NativeDocumentLibrary() {
       </aside>
 
       <div className="sd-main">
-        {/* 顶部：面包屑 + 明暗状态徽标 */}
-        <header className="sd-topbar">
-          <button type="button" className="sd-icon-btn" aria-label="展开或收起左栏" onClick={() => setNavOpen(value => !value)}>
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-          </button>
-          <div className="sd-crumb">
-            工作台<span className="sd-sep">/</span><b>文档</b>
-            <span className="sd-sep">/</span><span>{labels[scope]}</span>
-            {folder.split('/').filter(Boolean).map((part, index, parts) => <Fragment key={part + index}>
-              <span className="sd-sep">/</span>
-              <button type="button" disabled={mutating} onClick={() => navigate(parts.slice(0, index + 1).join('/'))}>{part}</button>
-            </Fragment>)}
-          </div>
-          <div className="sd-topbar-right">
-            <span className="sd-theme-badge" title="明暗主题跟随工作台">{dark ? '深色' : '浅色'}</span>
-            <span className="sd-avatar" title="Somnus">S</span>
-          </div>
-        </header>
-
         <div className="sd-workspace">
           {/* 中栏：搜索 + 视图/排序/导入/新建 + 文件列表 */}
-          <section className="sd-doc-panel" aria-label="文件列表" aria-busy={busy}>
+          <section className="sd-list" aria-label="文件列表" aria-busy={busy}>
             <div className="sd-panel-head">
-              <div>
+              <button type="button" className="sd-icon-btn sd-nav-toggle" aria-label="展开或收起左栏"
+                onClick={() => setNavOpen(value => !value)}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+              </button>
+              <div className="sd-heading">
                 <h1>{scope === 'private' ? '个人文档' : '共享文档'}</h1>
                 <p className="sd-sub">
                   <span>{folder || '全部文件'}</span><span className="sd-dot" aria-hidden="true" />
@@ -553,7 +529,7 @@ export function NativeDocumentLibrary() {
               {error} <button type="button" onClick={() => setRevision(value => value + 1)}>重试</button>
             </p>}
 
-            <div className="sd-card sd-listing">
+            <div className="sd-listing">
               <div className="sd-listing-head">
                 <h2>文件列表</h2>
                 <div className="sd-listing-tools">
@@ -644,7 +620,7 @@ export function NativeDocumentLibrary() {
           </section>
 
           {/* 右栏：选中文件详情 + 预览 */}
-          <aside className="sd-card sd-detail" aria-label="文件详情与预览">
+          <aside className="sd-detail" aria-label="文件详情与预览">
             {detailPanel()}
           </aside>
         </div>
