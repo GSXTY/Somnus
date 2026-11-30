@@ -36,17 +36,17 @@ window.__ModuleLoader__.load({
 
     // src/WaveformStudio.tsx
     var import_react = require("react");
-    var MODES = [
-      { value: "light", label: "\u8F7B\u91CF\uFF08\u4E0D\u8C03\u7528\u6A21\u578B\uFF09" },
-      { value: "fast", label: "\u5FEB\u901F\uFF08\u672A\u89E3\u51B3\u5019\u9009\u4EA4\u6A21\u578B\uFF09" },
-      { value: "deep", label: "\u6DF1\u5EA6\uFF08\u5019\u9009\u4EA4\u6A21\u578B\u53D6\u8BC1\uFF09" }
-    ];
+    var CLASS_LABEL = {
+      complete: "\u5B8C\u6574 >10s",
+      short: "\u226410s \u8F85\u52A9",
+      truncated: "\u8FB9\u754C\u622A\u65AD"
+    };
     function api() {
       return window.somnusApi;
     }
     async function call(path, init) {
       const bridge = api();
-      if (!bridge) throw new Error("Somnus \u63A5\u53E3\u6865\u672A\u5C31\u7EEA\uFF0C\u8BF7\u4ECE Somnus \u5BA2\u6237\u7AEF\u6253\u5F00");
+      if (!bridge) throw new Error("Somnus \u63A5\u53E3\u6865\u672A\u5C31\u7EEA");
       const response = await bridge.request(path, init);
       const text = new TextDecoder().decode(response.body);
       let data = {};
@@ -63,168 +63,212 @@ window.__ModuleLoader__.load({
       }
       return data;
     }
-    var FIELD_LABELS = {
-      type: "\u7C7B\u578B",
-      start_s: "\u8D77\u70B9\uFF08\u79D2\uFF09",
-      end_s: "\u7EC8\u70B9\uFF08\u79D2\uFF09",
-      duration_s: "\u65F6\u957F\uFF08\u79D2\uFF09",
-      duration_class: "\u65F6\u957F\u5206\u7C7B",
-      cause: "\u5F52\u56E0",
-      status: "\u72B6\u6001",
-      event_status: "\u4E8B\u4EF6\u72B6\u6001",
-      candidate_id: "\u5019\u9009\u7F16\u53F7",
-      candidate_origin: "\u5019\u9009\u6765\u6E90",
-      decision_source: "\u51B3\u7B56\u6765\u6E90",
-      reviewer: "\u590D\u6838\u8005",
-      reason: "\u7406\u7531",
-      flow_reference_amplitude: "\u53C2\u8003\u632F\u5E45",
-      flow_interval_amplitude: "\u533A\u95F4\u632F\u5E45",
-      flow_excursion_remaining_fraction: "\u5269\u4F59\u5E45\u5EA6",
-      flow_rms_remaining_fraction: "\u5269\u4F59 RMS",
-      max_leak: "\u6F0F\u6C14\u5CF0\u503C",
-      max_raw_leak: "\u539F\u59CB\u6F0F\u6C14\u5CF0\u503C",
-      pressure_command: "\u538B\u529B\u6307\u4EE4",
-      duration_lower_bound_s: "\u4FDD\u5B88\u4E0B\u754C\uFF08\u79D2\uFF09",
-      verification_code: "\u6838\u9A8C\u4EE3\u7801",
-      is_main_count: "\u8BA1\u5165\u6B63\u5F0F\u4E8B\u4EF6",
-      is_event: "\u662F\u4E8B\u4EF6"
-    };
-    var CLASS_TEXT = {
-      complete: "\u5B8C\u6574\uFF08>10 \u79D2\uFF0C\u8BA1\u5165\u4E8B\u4EF6\uFF09",
-      short: "\u226410 \u79D2\uFF08\u4EC5\u8F85\u52A9\uFF0C\u4E0D\u8BA1\u4E8B\u4EF6\uFF09",
-      truncated: "\u8FB9\u754C\u622A\u65AD\uFF08\u4EC5\u62A5\u544A\u53EF\u89C1\u90E8\u5206\uFF09"
-    };
+    function parseCsv(text) {
+      const rows = [];
+      let row = [];
+      let field = "";
+      let quoted = false;
+      const source = text.replace(/^\uFEFF/, "");
+      for (let i = 0; i < source.length; i += 1) {
+        const ch = source[i];
+        if (quoted) {
+          if (ch === '"') {
+            if (source[i + 1] === '"') {
+              field += '"';
+              i += 1;
+            } else quoted = false;
+          } else field += ch;
+          continue;
+        }
+        if (ch === '"') {
+          quoted = true;
+          continue;
+        }
+        if (ch === ",") {
+          row.push(field);
+          field = "";
+          continue;
+        }
+        if (ch === "\n") {
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = "";
+          continue;
+        }
+        if (ch === "\r") continue;
+        field += ch;
+      }
+      if (field !== "" || row.length) {
+        row.push(field);
+        rows.push(row);
+      }
+      if (!rows.length) return [];
+      const header = rows[0].map((name) => name.trim());
+      return rows.slice(1).filter((values) => values.some((value) => value !== "")).map((values) => Object.fromEntries(header.map((name, index) => [name, values[index] ?? ""])));
+    }
+    function toMark(row) {
+      const start = Number(row.start_s);
+      const end = Number(row.end_s);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return void 0;
+      const duration = Number(row.duration_s);
+      return {
+        type: row.type || "event",
+        start,
+        end,
+        duration: Number.isFinite(duration) ? duration : end - start,
+        durationClass: row.duration_class || "",
+        cause: row.cause || "",
+        flags: (row.quality_flags || row.review_flags || "").split(/[;,]/).map((v) => v.trim()).filter(Boolean),
+        raw: row
+      };
+    }
     function clock(seconds) {
-      if (!Number.isFinite(seconds) || seconds < 0) return "\u2014";
-      const total = Math.floor(seconds);
+      if (!Number.isFinite(seconds)) return "\u2014";
+      const total = Math.max(0, Math.floor(seconds));
       return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
     }
-    function num(value) {
-      const parsed = Number(value);
-      return Number.isFinite(parsed) ? parsed : NaN;
-    }
-    var PLOT = { width: 1e3, height: 300, left: 10, right: 990, top: 12, bottom: 268 };
+    var PLOT = { width: 1e3, height: 320, left: 12, right: 988, top: 14, bottom: 286 };
+    var MIN_SPAN = 3;
     function WaveformStudio() {
       const [meta, setMeta] = (0, import_react.useState)();
-      const [wave, setWave] = (0, import_react.useState)();
       const [channel, setChannel] = (0, import_react.useState)();
+      const [series, setSeries] = (0, import_react.useState)();
+      const [viewport, setViewport] = (0, import_react.useState)({ from: 0, to: 60 });
+      const [marks, setMarks] = (0, import_react.useState)([]);
+      const [markSource, setMarkSource] = (0, import_react.useState)("");
+      const [selected, setSelected] = (0, import_react.useState)(-1);
       const [busy, setBusy] = (0, import_react.useState)("");
       const [error, setError] = (0, import_react.useState)("");
       const [notice, setNotice] = (0, import_react.useState)("");
       const [dragging, setDragging] = (0, import_react.useState)(false);
+      const [hover, setHover] = (0, import_react.useState)();
+      const [runInfo, setRunInfo] = (0, import_react.useState)();
       const [mode, setMode] = (0, import_react.useState)("light");
-      const [run, setRun] = (0, import_react.useState)();
-      const [events, setEvents] = (0, import_react.useState)([]);
-      const [selected, setSelected] = (0, import_react.useState)(-1);
-      const [origin, setOrigin] = (0, import_react.useState)("");
-      const [showReport, setShowReport] = (0, import_react.useState)(false);
-      const fileRef = (0, import_react.useRef)();
-      const inputRef = (0, import_react.useRef)(null);
-      const pollRef = (0, import_react.useRef)();
+      const csvRef = (0, import_react.useRef)(null);
+      const markRef = (0, import_react.useRef)(null);
+      const plotRef = (0, import_react.useRef)(null);
+      const dragRef = (0, import_react.useRef)();
+      const requestRef = (0, import_react.useRef)(0);
+      const bytesRef = (0, import_react.useRef)();
+      const duration = meta?.duration ?? 0;
+      const loadWave = (0, import_react.useCallback)(async (target, name, from, to) => {
+        const ticket = ++requestRef.current;
+        setBusy("wave");
+        try {
+          const query = new URLSearchParams({
+            start: String(Math.max(0, from)),
+            end: String(Math.min(target.duration ?? to, to)),
+            channel: name,
+            pixels: "2400"
+          });
+          const data = await call(`/api/wave?${query.toString()}`);
+          if (ticket !== requestRef.current) return;
+          setSeries(data);
+        } finally {
+          if (ticket === requestRef.current) setBusy("");
+        }
+      }, []);
       (0, import_react.useEffect)(() => {
-        void api()?.origin?.().then(setOrigin).catch(() => setOrigin(""));
-        return () => {
-          if (pollRef.current) window.clearTimeout(pollRef.current);
-        };
-      }, []);
-      const loadWave = (0, import_react.useCallback)(async (info, target) => {
-        const name = target ?? info.channels?.[0];
-        if (!name) throw new Error("\u8BE5\u6587\u4EF6\u6CA1\u6709\u53EF\u7528\u901A\u9053");
-        const query = new URLSearchParams({
-          start: "0",
-          end: String(info.duration ?? 0),
-          channel: name,
-          pixels: "1800"
-        });
-        setWave(await call(`/api/wave?${query.toString()}`));
-        setChannel(name);
-      }, []);
-      const importFile = (0, import_react.useCallback)(async (file) => {
-        if (busy) return;
+        if (!meta || !channel) return;
+        const timer = window.setTimeout(() => {
+          void loadWave(meta, channel, viewport.from, viewport.to).catch((failure) => {
+            setError(failure instanceof Error ? failure.message : "\u8BFB\u53D6\u6CE2\u5F62\u5931\u8D25");
+          });
+        }, 120);
+        return () => window.clearTimeout(timer);
+      }, [meta, channel, viewport, loadWave]);
+      const importCsv = (0, import_react.useCallback)(async (file) => {
+        if (busy === "scan") return;
         setBusy("import");
         setError("");
         setNotice("");
-        setEvents([]);
+        setMarks([]);
+        setMarkSource("");
         setSelected(-1);
-        setRun(void 0);
-        setWave(void 0);
-        setShowReport(false);
         try {
           const bytes = await file.arrayBuffer();
-          fileRef.current = { name: file.name, bytes };
+          bytesRef.current = bytes;
           const data = await call("/api/open", {
             method: "POST",
             headers: { "Content-Type": "text/csv", "X-Filename": encodeURIComponent(file.name) },
             body: bytes
           });
+          const first = data.channels?.[0];
           setMeta(data);
-          await loadWave(data);
-          const gaps = Array.isArray(data.gaps) ? data.gaps.length : 0;
-          setNotice(`\u5DF2\u8F7D\u5165 ${data.name ?? file.name}\uFF1A${clock(data.duration ?? 0)} \xB7 ${(data.channels ?? []).length} \u901A\u9053${gaps ? ` \xB7 ${gaps} \u5904\u7F3A\u53E3` : ""}`);
+          setChannel(first);
+          const span = data.duration ?? 60;
+          setViewport({ from: 0, to: span });
+          if (first) await loadWave(data, first, 0, span);
+          setNotice(`${data.name ?? file.name} \xB7 ${clock(data.duration ?? 0)} \xB7 ${(data.channels ?? []).length} \u901A\u9053`);
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : "\u5BFC\u5165\u5931\u8D25");
           setMeta(void 0);
+          setSeries(void 0);
         } finally {
           setBusy("");
         }
       }, [busy, loadWave]);
-      const poll = (0, import_react.useCallback)((runId) => {
-        pollRef.current = window.setTimeout(async () => {
-          try {
-            const status = await call(`/api/expert/runs/${runId}`);
-            setRun(status);
-            if (status.status === "running") {
-              poll(runId);
-              return;
-            }
-            if (status.status === "failed") setError(status.error || "Detector \u672A\u80FD\u5B8C\u6210");
-            if (status.status === "done") {
-              const packet = await call(`/api/expert/runs/${runId}/events`);
-              setEvents(packet.events ?? []);
-              setSelected(packet.events?.length ? 0 : -1);
-              setNotice(`Detector \u5BA1\u6838\u5B8C\u6210\uFF08${status.elapsed ?? "\u2014"} \u79D2\uFF09\uFF1A\u4FDD\u7559 ${packet.events?.length ?? 0} \u6BB5`);
-            }
-            setBusy("");
-          } catch (failure) {
-            setError(failure instanceof Error ? failure.message : "\u67E5\u8BE2\u4EFB\u52A1\u5931\u8D25");
-            setBusy("");
-          }
-        }, 1200);
-      }, []);
-      const scan = (0, import_react.useCallback)(async () => {
-        if (!meta || busy) return;
-        const file = fileRef.current;
-        if (!file) {
-          setError("\u8BF7\u91CD\u65B0\u5BFC\u5165 CSV");
-          return;
+      const importMarks = (0, import_react.useCallback)(async (file) => {
+        try {
+          const rows = parseCsv(await file.text());
+          const parsed = rows.map(toMark).filter((item) => item !== void 0);
+          setMarks(parsed);
+          setMarkSource(file.name);
+          setSelected(parsed.length ? 0 : -1);
+          setError("");
+          setNotice(parsed.length ? `\u5DF2\u53E0\u52A0 ${parsed.length} \u4E2A\u4E8B\u4EF6\uFF08${file.name}\uFF09` : "\u8BE5\u6587\u4EF6\u91CC\u6CA1\u6709\u53EF\u8BC6\u522B\u7684\u4E8B\u4EF6\u884C");
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : "\u8BFB\u53D6\u4E8B\u4EF6\u6587\u4EF6\u5931\u8D25");
         }
+      }, []);
+      const runDetector = (0, import_react.useCallback)(async () => {
+        if (!meta || busy) return;
         setBusy("scan");
         setError("");
         setNotice("");
-        setEvents([]);
-        setSelected(-1);
-        setShowReport(false);
+        setRunInfo({ status: "running", elapsed: 0, log: [] });
         try {
-          const started = await call("/api/expert/runs", {
+          const response = await call("/api/expert/runs", {
             method: "POST",
             headers: {
               "Content-Type": "text/csv",
-              "X-Filename": encodeURIComponent(file.name),
+              "X-Filename": encodeURIComponent(meta.name || "recording.csv"),
               "X-Mode": mode
             },
-            body: file.bytes
+            body: bytesRef.current
           });
-          setRun(started);
-          setNotice("Detector \u5DF2\u5F00\u59CB\u5BA1\u6838\u2026");
-          poll(started.id);
+          const poll = async () => {
+            const status = await call(`/api/expert/runs/${response.id}`);
+            setRunInfo({ status: status.status, elapsed: status.elapsed ?? 0, log: status.log ?? [] });
+            if (status.status === "running") {
+              window.setTimeout(() => {
+                void poll();
+              }, 1200);
+              return;
+            }
+            if (status.status === "failed") {
+              setError(status.error || "Detector \u672A\u80FD\u5B8C\u6210");
+              setBusy("");
+              return;
+            }
+            const packet = await call(`/api/expert/runs/${response.id}/events`);
+            const parsed = (packet.events ?? []).map(toMark).filter((item) => item !== void 0);
+            setMarks(parsed);
+            setMarkSource(`Detector \xB7 ${mode}`);
+            setSelected(parsed.length ? 0 : -1);
+            setNotice(`Detector \u5B8C\u6210\uFF1A${parsed.length} \u6BB5\u4FDD\u7559\u4E8B\u4EF6`);
+            setBusy("");
+          };
+          void poll();
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : "\u542F\u52A8 Detector \u5931\u8D25");
+          setRunInfo(void 0);
           setBusy("");
         }
-      }, [busy, meta, mode, poll]);
-      const points = (0, import_react.useMemo)(() => wave && channel ? wave.series[channel] ?? [] : [], [wave, channel]);
+      }, [busy, meta, mode]);
+      const points = (0, import_react.useMemo)(() => series && channel ? series.series[channel] ?? [] : [], [series, channel]);
       const geometry = (0, import_react.useMemo)(() => {
-        if (!wave) return void 0;
         const values = [];
         for (const point of points) if (typeof point[1] === "number" && Number.isFinite(point[1])) values.push(point[1]);
         if (!values.length) return void 0;
@@ -237,8 +281,8 @@ window.__ModuleLoader__.load({
         const pad = (max - min) * 0.08;
         min -= pad;
         max += pad;
-        const span = wave.end - wave.start || 1;
-        const x = (value) => PLOT.left + (value - wave.start) / span * (PLOT.right - PLOT.left);
+        const span = viewport.to - viewport.from || 1;
+        const x = (value) => PLOT.left + (value - viewport.from) / span * (PLOT.right - PLOT.left);
         const y = (value) => PLOT.bottom - (value - min) / (max - min) * (PLOT.bottom - PLOT.top);
         let d = "";
         let pen = false;
@@ -247,90 +291,250 @@ window.__ModuleLoader__.load({
             pen = false;
             continue;
           }
+          if (at < viewport.from - span || at > viewport.to + span) continue;
           d += `${pen ? " L" : " M"}${x(at).toFixed(1)},${y(value).toFixed(1)}`;
           pen = true;
         }
-        return { d, x };
-      }, [wave, points]);
-      const current = selected >= 0 ? events[selected] : void 0;
-      const reportUrl = run && run.status === "done" && origin ? `${origin}/api/expert/runs/${run.id}/report` : "";
+        return { d, x, y, min, max };
+      }, [points, viewport]);
+      const zoom = (0, import_react.useCallback)((factor, anchor) => {
+        const span = viewport.to - viewport.from;
+        const target = Math.min(Math.max(span * factor, MIN_SPAN), Math.max(duration, MIN_SPAN));
+        const pivot = anchor ?? (viewport.from + viewport.to) / 2;
+        const ratio = (pivot - viewport.from) / (span || 1);
+        let from = pivot - target * ratio;
+        let to = from + target;
+        if (from < 0) {
+          to -= from;
+          from = 0;
+        }
+        if (to > duration) {
+          from -= to - duration;
+          to = duration;
+        }
+        setViewport({ from: Math.max(0, from), to: Math.min(duration, Math.max(to, MIN_SPAN)) });
+      }, [duration, viewport]);
+      const pan = (0, import_react.useCallback)((deltaSeconds) => {
+        const span = viewport.to - viewport.from;
+        let from = viewport.from + deltaSeconds;
+        let to = from + span;
+        if (from < 0) {
+          to -= from;
+          from = 0;
+        }
+        if (to > duration) {
+          from -= to - duration;
+          to = duration;
+        }
+        setViewport({ from: Math.max(0, from), to: Math.max(MIN_SPAN, to) });
+      }, [duration, viewport]);
+      const focusMark = (0, import_react.useCallback)((index) => {
+        setSelected(index);
+        const mark = marks[index];
+        if (!mark) return;
+        const margin = Math.max(6, (mark.end - mark.start) * 0.8);
+        setViewport({ from: Math.max(0, mark.start - margin), to: Math.min(duration, mark.end + margin) });
+      }, [duration, marks]);
+      const onWheel = (0, import_react.useCallback)((event) => {
+        if (!plotRef.current) return;
+        const rect = plotRef.current.getBoundingClientRect();
+        const ratio = (event.clientX - rect.left) / rect.width;
+        const anchor = viewport.from + (viewport.to - viewport.from) * ratio;
+        zoom(event.deltaY > 0 ? 1.25 : 0.8, anchor);
+      }, [viewport, zoom]);
+      const onPointerMove = (0, import_react.useCallback)((event) => {
+        const rect = plotRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+        const time = viewport.from + (viewport.to - viewport.from) * ratio;
+        if (dragRef.current) {
+          const secondsPerPixel = (dragRef.current.to - dragRef.current.from) / rect.width;
+          const moved = (dragRef.current.x - event.clientX) * secondsPerPixel;
+          setViewport({ from: dragRef.current.from + moved, to: dragRef.current.to + moved });
+          return;
+        }
+        let nearest = null;
+        let best = Infinity;
+        for (const [at, value] of points) {
+          if (typeof value !== "number") continue;
+          const distance = Math.abs(at - time);
+          if (distance < best) {
+            best = distance;
+            nearest = value;
+          }
+        }
+        setHover({ x: ratio * rect.width, time, value: best < 2 ? nearest : null });
+      }, [points, viewport]);
+      const legend = (0, import_react.useMemo)(() => {
+        const counts = /* @__PURE__ */ new Map();
+        for (const mark of marks) {
+          const key = mark.durationClass || "unknown";
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        return counts;
+      }, [marks]);
+      const current = selected >= 0 ? marks[selected] : void 0;
       return /* @__PURE__ */ React.createElement(
         "div",
         {
           className: "waveform-studio",
           onDragOver: (event) => {
             event.preventDefault();
-            if (!busy) setDragging(true);
+            setDragging(true);
           },
           onDragLeave: () => setDragging(false),
+          "data-dragging": dragging ? "true" : void 0,
           onDrop: (event) => {
             event.preventDefault();
             setDragging(false);
             const file = event.dataTransfer?.files?.[0];
-            if (file) void importFile(file);
-          },
-          "data-dragging": dragging ? "true" : void 0
+            if (!file) return;
+            if (file.name.toLowerCase().endsWith(".csv") && /event|review|检测|事件/.test(file.name)) void importMarks(file);
+            else void importCsv(file);
+          }
         },
-        /* @__PURE__ */ React.createElement("header", { className: "ws-head" }, /* @__PURE__ */ React.createElement("div", { className: "ws-title" }, /* @__PURE__ */ React.createElement("h1", null, "\u6CE2\u5F62\u67E5\u770B\u5668"), /* @__PURE__ */ React.createElement("p", null, "\u624B\u52A8\u5BFC\u5165 CSV \xB7 \u68C0\u6D4B\u7531 Detector V31 \u6267\u884C \xB7 \u4EC5\u5DE5\u7A0B\u6CE2\u5F62\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E")), /* @__PURE__ */ React.createElement("div", { className: "ws-actions" }, /* @__PURE__ */ React.createElement(
+        /* @__PURE__ */ React.createElement("header", { className: "ws-head" }, /* @__PURE__ */ React.createElement("div", { className: "ws-title" }, /* @__PURE__ */ React.createElement("h1", null, "CSV \u6570\u636E\u53EF\u89C6\u5316"), /* @__PURE__ */ React.createElement("p", null, "\u5BFC\u5165 CSV \u770B\u6CE2\u5F62 \xB7 \u53E0\u52A0 Detector \u4E8B\u4EF6\u4E0E\u6807\u8BB0 \xB7 \u5DE5\u7A0B\u6CE2\u5F62\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E")), /* @__PURE__ */ React.createElement("div", { className: "ws-actions" }, /* @__PURE__ */ React.createElement(
           "input",
           {
-            ref: inputRef,
+            ref: csvRef,
             type: "file",
             accept: ".csv",
             hidden: true,
             onChange: (event) => {
               const file = event.target.files?.[0];
-              if (file) void importFile(file);
+              if (file) void importCsv(file);
               event.target.value = "";
             }
           }
-        ), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn", disabled: busy !== "", onClick: () => inputRef.current?.click() }, busy === "import" ? "\u6B63\u5728\u5BFC\u5165\u2026" : "\u5BFC\u5165 CSV"), /* @__PURE__ */ React.createElement("label", { className: "ws-mode" }, "\u68C0\u6D4B", /* @__PURE__ */ React.createElement("select", { value: mode, disabled: busy !== "", onChange: (event) => setMode(event.target.value) }, MODES.map((item) => /* @__PURE__ */ React.createElement("option", { key: item.value, value: item.value }, item.label)))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn primary", disabled: !meta || busy !== "", onClick: () => void scan() }, busy === "scan" ? "Detector \u5BA1\u6838\u4E2D\u2026" : "\u5F00\u59CB\u68C0\u6D4B"))),
+        ), /* @__PURE__ */ React.createElement(
+          "input",
+          {
+            ref: markRef,
+            type: "file",
+            accept: ".csv",
+            hidden: true,
+            onChange: (event) => {
+              const file = event.target.files?.[0];
+              if (file) void importMarks(file);
+              event.target.value = "";
+            }
+          }
+        ), /* @__PURE__ */ React.createElement(
+          "button",
+          {
+            type: "button",
+            className: "ws-btn",
+            disabled: busy === "import",
+            onClick: () => csvRef.current?.click()
+          },
+          busy === "import" ? "\u5BFC\u5165\u4E2D\u2026" : "\u5BFC\u5165 CSV"
+        ), /* @__PURE__ */ React.createElement(
+          "button",
+          {
+            type: "button",
+            className: "ws-btn",
+            onClick: () => markRef.current?.click(),
+            title: "\u53E0\u52A0\u5DF2\u6709\u68C0\u6D4B\u7ED3\u679C\uFF08reviewed_events.csv\uFF09"
+          },
+          "\u53E0\u52A0\u4E8B\u4EF6\u8868"
+        ), /* @__PURE__ */ React.createElement("label", { className: "ws-mode" }, "\u68C0\u6D4B", /* @__PURE__ */ React.createElement("select", { value: mode, onChange: (event) => setMode(event.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "light" }, "\u8F7B\u91CF"), /* @__PURE__ */ React.createElement("option", { value: "fast" }, "\u5FEB\u901F"), /* @__PURE__ */ React.createElement("option", { value: "deep" }, "\u6DF1\u5EA6"))), /* @__PURE__ */ React.createElement(
+          "button",
+          {
+            type: "button",
+            className: "ws-btn primary",
+            disabled: !meta || busy !== "",
+            onClick: () => void runDetector()
+          },
+          busy === "scan" ? "Detector \u8FD0\u884C\u4E2D\u2026" : "\u8FD0\u884C\u68C0\u6D4B"
+        ))),
         error && /* @__PURE__ */ React.createElement("p", { className: "ws-error", role: "alert" }, error),
         !error && notice && /* @__PURE__ */ React.createElement("p", { className: "ws-notice", role: "status" }, notice),
-        /* @__PURE__ */ React.createElement("div", { className: "ws-body" }, /* @__PURE__ */ React.createElement("section", { className: "ws-main" }, /* @__PURE__ */ React.createElement("div", { className: "ws-meta" }, meta ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, meta.name ?? "\u672A\u547D\u540D")), /* @__PURE__ */ React.createElement("span", null, "\u65F6\u957F ", clock(meta.duration ?? 0)), /* @__PURE__ */ React.createElement("span", null, "\u901A\u9053 ", (meta.channels ?? []).length), (meta.channels ?? []).length > 1 && /* @__PURE__ */ React.createElement("label", null, "\u663E\u793A", /* @__PURE__ */ React.createElement("select", { value: channel ?? "", onChange: (event) => {
-          const next = event.target.value;
-          setChannel(next);
-          if (meta) void loadWave(meta, next).catch((failure) => setError(failure instanceof Error ? failure.message : "\u8BFB\u53D6\u5931\u8D25"));
-        } }, (meta.channels ?? []).map((name) => /* @__PURE__ */ React.createElement("option", { key: name, value: name }, name)))), run && /* @__PURE__ */ React.createElement("span", { className: "ws-run ws-run-" + run.status }, run.status === "running" ? `Detector \u8FD0\u884C\u4E2D \xB7 ${run.elapsed ?? 0}s` : run.status === "done" ? `\u5DF2\u5B8C\u6210 \xB7 ${run.elapsed ?? 0}s` : "\u5BA1\u6838\u5931\u8D25")) : /* @__PURE__ */ React.createElement("span", null, "\u5C1A\u672A\u5BFC\u5165\u6587\u4EF6")), /* @__PURE__ */ React.createElement("div", { className: "ws-canvas" }, !meta && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("path", { d: "M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" })), /* @__PURE__ */ React.createElement("b", null, "\u628A CSV \u62D6\u5230\u8FD9\u91CC\uFF0C\u6216\u70B9\u300C\u5BFC\u5165 CSV\u300D"), /* @__PURE__ */ React.createElement("span", null, "\u5BFC\u5165\u540E\u81EA\u52A8\u8BFB\u53D6\u6CE2\u5F62\uFF1B\u70B9\u300C\u5F00\u59CB\u68C0\u6D4B\u300D\u4EA4\u7ED9 Detector \u5BA1\u6838")), meta && !geometry && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("b", null, "\u6B63\u5728\u8BFB\u53D6\u6CE2\u5F62\u2026")), geometry && /* @__PURE__ */ React.createElement("svg", { viewBox: `0 0 ${PLOT.width} ${PLOT.height}`, preserveAspectRatio: "none", "aria-label": "\u6CE2\u5F62" }, /* @__PURE__ */ React.createElement("g", { stroke: "currentColor", strokeWidth: "1", opacity: ".07" }, [0, 1, 2, 3, 4].map((index) => {
-          const y = PLOT.top + (PLOT.bottom - PLOT.top) / 4 * index;
-          return /* @__PURE__ */ React.createElement("line", { key: index, x1: PLOT.left, x2: PLOT.right, y1: y, y2: y });
-        })), events.map((item, index) => {
-          const start = num(item.start_s);
-          const end = num(item.end_s);
-          if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-          const active = index === selected;
-          return /* @__PURE__ */ React.createElement(
-            "rect",
-            {
-              key: index,
-              x: geometry.x(start),
-              y: PLOT.top,
-              width: Math.max(2, geometry.x(end) - geometry.x(start)),
-              height: PLOT.bottom - PLOT.top,
-              fill: "currentColor",
-              fillOpacity: active ? 0.12 : 0.05,
-              stroke: "currentColor",
-              strokeWidth: active ? 1.6 : 1,
-              strokeDasharray: "5 4",
-              strokeOpacity: active ? 0.9 : 0.45,
-              onClick: () => setSelected(index),
-              style: { cursor: "pointer", color: "var(--ws-accent, #2f7d6b)" }
-            }
-          );
-        }), /* @__PURE__ */ React.createElement(
-          "path",
+        /* @__PURE__ */ React.createElement("div", { className: "ws-body" }, /* @__PURE__ */ React.createElement("section", { className: "ws-main" }, /* @__PURE__ */ React.createElement("div", { className: "ws-toolbar" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !meta, onClick: () => setViewport({ from: 0, to: duration || 60 }) }, "\u5168\u89C8"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !meta, onClick: () => zoom(0.5) }, "\u653E\u5927"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !meta, onClick: () => zoom(2) }, "\u7F29\u5C0F"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !meta, onClick: () => pan(-(viewport.to - viewport.from) * 0.3) }, "\u2190"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !meta, onClick: () => pan((viewport.to - viewport.from) * 0.3) }, "\u2192"), /* @__PURE__ */ React.createElement("span", { className: "ws-span" }, clock(viewport.from), " \u2013 ", clock(viewport.to), "\uFF08", Math.round(viewport.to - viewport.from), " s\uFF09"), meta && (meta.channels ?? []).length > 1 && /* @__PURE__ */ React.createElement("label", { className: "ws-mode" }, "\u901A\u9053", /* @__PURE__ */ React.createElement("select", { value: channel ?? "", onChange: (event) => {
+          setChannel(event.target.value);
+          if (meta) void loadWave(meta, event.target.value, viewport.from, viewport.to);
+        } }, (meta.channels ?? []).map((name) => /* @__PURE__ */ React.createElement("option", { key: name, value: name }, name)))), markSource && /* @__PURE__ */ React.createElement("span", { className: "ws-badge" }, "\u4E8B\u4EF6\u6E90\uFF1A", markSource, "\uFF08", marks.length, "\uFF09"), busy === "wave" && /* @__PURE__ */ React.createElement("span", { className: "ws-badge" }, "\u8BFB\u53D6\u4E2D\u2026")), /* @__PURE__ */ React.createElement("div", { className: "ws-canvas" }, !meta && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("path", { d: "M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" })), /* @__PURE__ */ React.createElement("b", null, "\u628A CSV \u62D6\u8FDB\u6765\uFF0C\u6216\u70B9\u300C\u5BFC\u5165 CSV\u300D"), /* @__PURE__ */ React.createElement("span", null, "\u6EDA\u8F6E\u7F29\u653E\u3001\u62D6\u52A8\u5E73\u79FB\uFF1B\u518D\u70B9\u300C\u53E0\u52A0\u4E8B\u4EF6\u8868\u300D\u6216\u300C\u8FD0\u884C\u68C0\u6D4B\u300D\u628A\u6807\u8BB0\u53E0\u4E0A\u6765")), meta && !geometry && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("b", null, "\u6B63\u5728\u8BFB\u53D6\u6CE2\u5F62\u2026")), geometry && meta && /* @__PURE__ */ React.createElement(
+          "svg",
           {
-            d: geometry.d,
-            fill: "none",
-            stroke: "var(--ws-accent, #2f7d6b)",
-            strokeWidth: "1.4",
-            strokeLinejoin: "round",
-            vectorEffect: "non-scaling-stroke"
-          }
-        ), /* @__PURE__ */ React.createElement("g", { fill: "currentColor", opacity: ".5", fontSize: "10", fontFamily: "Consolas, monospace" }, [0, 0.25, 0.5, 0.75, 1].map((part) => {
-          const from = wave?.start ?? 0;
-          const to = wave?.end ?? 0;
-          return /* @__PURE__ */ React.createElement(
+            ref: plotRef,
+            viewBox: `0 0 ${PLOT.width} ${PLOT.height}`,
+            preserveAspectRatio: "none",
+            onWheel,
+            onPointerDown: (event) => {
+              dragRef.current = { x: event.clientX, from: viewport.from, to: viewport.to };
+              event.currentTarget.setPointerCapture(event.pointerId);
+            },
+            onPointerUp: (event) => {
+              dragRef.current = void 0;
+              event.currentTarget.releasePointerCapture(event.pointerId);
+            },
+            onPointerMove,
+            onPointerLeave: () => {
+              dragRef.current = void 0;
+              setHover(void 0);
+            }
+          },
+          /* @__PURE__ */ React.createElement("g", { stroke: "currentColor", strokeWidth: "1", opacity: ".07" }, [0, 1, 2, 3, 4].map((index) => {
+            const y = PLOT.top + (PLOT.bottom - PLOT.top) / 4 * index;
+            return /* @__PURE__ */ React.createElement("line", { key: index, x1: PLOT.left, x2: PLOT.right, y1: y, y2: y });
+          })),
+          marks.map((mark, index) => {
+            if (mark.end < viewport.from || mark.start > viewport.to) return null;
+            const left = Math.max(PLOT.left, geometry.x(mark.start));
+            const right = Math.min(PLOT.right, geometry.x(mark.end));
+            const active = index === selected;
+            const hatch = mark.durationClass === "truncated";
+            const device = mark.cause === "device_associated";
+            return /* @__PURE__ */ React.createElement("g", { key: index, onClick: () => focusMark(index), style: { cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
+              "rect",
+              {
+                x: left,
+                y: PLOT.top,
+                width: Math.max(2, right - left),
+                height: PLOT.bottom - PLOT.top,
+                fill: device ? "var(--ws-amber, #b7791f)" : "var(--ws-accent, #2f7d6b)",
+                fillOpacity: active ? 0.18 : 0.08,
+                stroke: device ? "var(--ws-amber, #b7791f)" : "var(--ws-accent, #2f7d6b)",
+                strokeWidth: active ? 1.8 : 1,
+                strokeDasharray: hatch ? "3 3" : mark.durationClass === "short" ? "6 4" : void 0
+              }
+            ));
+          }),
+          /* @__PURE__ */ React.createElement(
+            "path",
+            {
+              d: geometry.d,
+              fill: "none",
+              stroke: "var(--ws-accent, #2f7d6b)",
+              strokeWidth: "1.4",
+              strokeLinejoin: "round",
+              vectorEffect: "non-scaling-stroke"
+            }
+          ),
+          hover && /* @__PURE__ */ React.createElement("g", null, /* @__PURE__ */ React.createElement(
+            "line",
+            {
+              x1: PLOT.left + hover.x,
+              x2: PLOT.left + hover.x,
+              y1: PLOT.top,
+              y2: PLOT.bottom,
+              stroke: "currentColor",
+              strokeWidth: "1",
+              opacity: ".3"
+            }
+          ), /* @__PURE__ */ React.createElement(
+            "text",
+            {
+              x: Math.min(PLOT.right - 120, PLOT.left + hover.x + 6),
+              y: PLOT.top + 12,
+              fontSize: "10.5",
+              fontFamily: "Consolas, monospace",
+              fill: "currentColor",
+              opacity: ".75"
+            },
+            clock(hover.time),
+            hover.value === null ? "" : ` \xB7 ${hover.value.toFixed(3)}`
+          )),
+          /* @__PURE__ */ React.createElement("g", { fill: "currentColor", opacity: ".5", fontSize: "10", fontFamily: "Consolas, monospace" }, [0, 0.25, 0.5, 0.75, 1].map((part) => /* @__PURE__ */ React.createElement(
             "text",
             {
               key: part,
@@ -338,21 +542,21 @@ window.__ModuleLoader__.load({
               y: PLOT.height - 6,
               textAnchor: part === 0 ? "start" : part === 1 ? "end" : "middle"
             },
-            clock(from + (to - from) * part)
-          );
-        })))), /* @__PURE__ */ React.createElement("div", { className: "ws-list-head" }, /* @__PURE__ */ React.createElement("h2", null, "Detector \u4FDD\u7559\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", null, events.length, " \u9879")), /* @__PURE__ */ React.createElement("div", { className: "ws-list" }, !events.length && /* @__PURE__ */ React.createElement("p", { className: "ws-list-empty" }, meta ? "\u5C1A\u672A\u68C0\u6D4B\u3002\u9009\u597D\u6A21\u5F0F\u540E\u70B9\u53F3\u4E0A\u89D2\u300C\u5F00\u59CB\u68C0\u6D4B\u300D\u3002" : "\u5BFC\u5165\u6587\u4EF6\u540E\u53EF\u5F00\u59CB\u68C0\u6D4B\u3002"), events.map((item, index) => /* @__PURE__ */ React.createElement(
+            clock(viewport.from + (viewport.to - viewport.from) * part)
+          )))
+        )), /* @__PURE__ */ React.createElement("div", { className: "ws-list-head" }, /* @__PURE__ */ React.createElement("h2", null, "\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", { className: "ws-legend" }, [...legend.entries()].map(([key, count]) => /* @__PURE__ */ React.createElement("em", { key, className: "ws-chip ws-chip-" + (key || "unknown") }, CLASS_LABEL[key] ?? key, " ", count)), marks.length === 0 && /* @__PURE__ */ React.createElement("em", { className: "ws-chip" }, "\u672A\u53E0\u52A0"))), /* @__PURE__ */ React.createElement("div", { className: "ws-list" }, !marks.length && /* @__PURE__ */ React.createElement("p", { className: "ws-list-empty" }, "\u5BFC\u5165\u6CE2\u5F62\u540E\uFF0C\u53EF\u70B9\u300C\u53E0\u52A0\u4E8B\u4EF6\u8868\u300D\u8BFB\u5165 Detector \u7684 ", /* @__PURE__ */ React.createElement("code", null, "reviewed_events.csv"), "\uFF0C\u6216\u76F4\u63A5\u70B9\u300C\u8FD0\u884C\u68C0\u6D4B\u300D\u3002"), marks.map((mark, index) => /* @__PURE__ */ React.createElement(
           "button",
           {
             key: index,
             type: "button",
             className: "ws-event",
             "aria-selected": index === selected,
-            onClick: () => setSelected(index)
+            onClick: () => focusMark(index)
           },
-          /* @__PURE__ */ React.createElement("span", { className: "ws-event-time" }, clock(num(item.start_s)), "\u2013", clock(num(item.end_s))),
-          /* @__PURE__ */ React.createElement("span", { className: "ws-event-type" }, item.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : item.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : item.type ?? "\u4E8B\u4EF6"),
-          /* @__PURE__ */ React.createElement("span", { className: "ws-event-dur" }, Number.isFinite(num(item.duration_s)) ? num(item.duration_s).toFixed(1) + " s" : "\u2014")
-        ))), run?.log && run.log.length > 0 && /* @__PURE__ */ React.createElement("details", { className: "ws-log" }, /* @__PURE__ */ React.createElement("summary", null, "Detector \u65E5\u5FD7\uFF08", run.log.length, " \u884C\uFF09"), /* @__PURE__ */ React.createElement("pre", null, run.log.join("\n"))), run?.status === "done" && /* @__PURE__ */ React.createElement("div", { className: "ws-report" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn", onClick: () => setShowReport((value) => !value) }, showReport ? "\u6536\u8D77\u5B8C\u6574\u62A5\u544A" : "\u6253\u5F00\u5B8C\u6574\u62A5\u544A\uFF08comparison.html\uFF09"), !showReport && /* @__PURE__ */ React.createElement("span", { className: "ws-report-hint" }, "\u62A5\u544A 5 MB \u7EA7\uFF0C\u5C55\u5F00\u524D\u4E0D\u52A0\u8F7D")), showReport && reportUrl && /* @__PURE__ */ React.createElement("div", { className: "ws-iframe-box" }, /* @__PURE__ */ React.createElement("iframe", { src: reportUrl, title: "Detector \u5B8C\u6574\u62A5\u544A" }), /* @__PURE__ */ React.createElement("p", { className: "ws-report-hint" }, "\u82E5\u4E0A\u65B9\u7A7A\u767D\uFF0C\u62A5\u544A\u6587\u4EF6\u5728 ", /* @__PURE__ */ React.createElement("code", null, run?.id), " \u4EFB\u52A1\u76EE\u5F55\u91CC\uFF0C\u53EF\u7528\u300C\u5BFC\u51FA\u300D\u4E0B\u8F7D\u6216\u672C\u5730\u6253\u5F00\u3002"))), /* @__PURE__ */ React.createElement("aside", { className: "ws-panel", "aria-label": "\u4E8B\u4EF6\u8BC1\u636E" }, !current && /* @__PURE__ */ React.createElement("div", { className: "ws-panel-empty" }, /* @__PURE__ */ React.createElement("b", null, "\u672A\u9009\u62E9\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", null, "\u5148\u5BFC\u5165 CSV \u5E76\u8FD0\u884C Detector\uFF0C\u7136\u540E\u5728\u5DE6\u4FA7\u70B9\u9009\u4E00\u6BB5\u4FDD\u7559\u4E8B\u4EF6\u3002")), current && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "ws-panel-head" }, /* @__PURE__ */ React.createElement("h2", null, current.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : current.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : current.type ?? "\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("p", null, current.candidate_id ?? "\u2014")), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u8D77\u70B9"), /* @__PURE__ */ React.createElement("dd", null, num(current.start_s).toFixed(2), " s \xB7 ", clock(num(current.start_s)))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u7EC8\u70B9"), /* @__PURE__ */ React.createElement("dd", null, num(current.end_s).toFixed(2), " s \xB7 ", clock(num(current.end_s)))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F"), /* @__PURE__ */ React.createElement("dd", null, num(current.duration_s).toFixed(1), " s")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F\u5206\u7C7B"), /* @__PURE__ */ React.createElement("dd", null, CLASS_TEXT[current.duration_class] ?? current.duration_class ?? "\u2014")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u5F52\u56E0"), /* @__PURE__ */ React.createElement("dd", null, current.cause === "device_associated" ? "device_associated\uFF08\u4F34\u968F\u8BBE\u5907\u53D8\u5316\uFF09" : current.cause ?? "\u2014"))), current.cause === "device_associated" && /* @__PURE__ */ React.createElement("p", { className: "ws-flag" }, "\u8BE5\u6C14\u6D41\u53D8\u5316\u4E0E\u8BBE\u5907\u538B\u529B/\u6F0F\u6C14\u53D8\u5316\u540C\u65F6\u51FA\u73B0\uFF1B\u4E0D\u80FD\u636E\u6B64\u8BA4\u5B9A\u60A3\u8005\u751F\u7406\u5F02\u5E38\uFF0C\u4E5F\u4E0D\u8BC1\u660E\u56E0\u679C\u3002"), /* @__PURE__ */ React.createElement("div", { className: "ws-group" }, /* @__PURE__ */ React.createElement("h3", null, "Detector \u8BC1\u636E\u5B57\u6BB5"), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, Object.entries(current).filter(([key]) => !["type", "start_s", "end_s", "duration_s", "duration_class", "cause", "candidate_id"].includes(key)).filter(([, value]) => value !== "" && value !== void 0).slice(0, 18).map(([key, value]) => /* @__PURE__ */ React.createElement("div", { key }, /* @__PURE__ */ React.createElement("dt", null, FIELD_LABELS[key] ?? key), /* @__PURE__ */ React.createElement("dd", null, value)))))), /* @__PURE__ */ React.createElement("p", { className: "ws-foot" }, "\u68C0\u6D4B\u7531 Detector V31 \u6267\u884C\uFF1B\u53E3\u5F84\u89C1\u5176 README\u3002\u5DE5\u7A0B\u6CE2\u5F62\u8BC1\u636E\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E\u3002")))
+          /* @__PURE__ */ React.createElement("span", { className: "ws-event-time" }, clock(mark.start), "\u2013", clock(mark.end)),
+          /* @__PURE__ */ React.createElement("span", { className: "ws-event-type" }, mark.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : mark.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : mark.type, /* @__PURE__ */ React.createElement("em", { className: "ws-chip small ws-chip-" + (mark.durationClass || "unknown") }, CLASS_LABEL[mark.durationClass] ?? "\u672A\u5206\u7C7B"), mark.cause === "device_associated" && /* @__PURE__ */ React.createElement("em", { className: "ws-chip small ws-chip-device" }, "\u8BBE\u5907\u76F8\u5173")),
+          /* @__PURE__ */ React.createElement("span", { className: "ws-event-dur" }, mark.duration.toFixed(1), " s")
+        ))), runInfo && runInfo.log.length > 0 && /* @__PURE__ */ React.createElement("details", { className: "ws-log" }, /* @__PURE__ */ React.createElement("summary", null, "Detector \u65E5\u5FD7 \xB7 ", runInfo.status, " \xB7 ", runInfo.elapsed, "s"), /* @__PURE__ */ React.createElement("pre", null, runInfo.log.join("\n")))), /* @__PURE__ */ React.createElement("aside", { className: "ws-panel", "aria-label": "\u4E8B\u4EF6\u8BE6\u60C5" }, !current && /* @__PURE__ */ React.createElement("div", { className: "ws-panel-empty" }, /* @__PURE__ */ React.createElement("b", null, "\u672A\u9009\u62E9\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", null, "\u70B9\u753B\u5E03\u4E0A\u7684\u8272\u5757\u6216\u4E0B\u65B9\u5217\u8868\u91CC\u7684\u4EFB\u610F\u4E00\u6761\uFF0C\u56FE\u4F1A\u8DF3\u5230\u8BE5\u6BB5\u5E76\u663E\u793A\u5B57\u6BB5\u3002")), current && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "ws-panel-head" }, /* @__PURE__ */ React.createElement("h2", null, current.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : current.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : current.type), /* @__PURE__ */ React.createElement("p", null, current.raw.candidate_id ?? "\u2014")), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u8D77\u70B9"), /* @__PURE__ */ React.createElement("dd", null, current.start.toFixed(2), " s \xB7 ", clock(current.start))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u7EC8\u70B9"), /* @__PURE__ */ React.createElement("dd", null, current.end.toFixed(2), " s \xB7 ", clock(current.end))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F"), /* @__PURE__ */ React.createElement("dd", null, current.duration.toFixed(1), " s")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F\u5206\u7C7B"), /* @__PURE__ */ React.createElement("dd", null, CLASS_LABEL[current.durationClass] ?? current.durationClass ?? "\u2014")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u5F52\u56E0"), /* @__PURE__ */ React.createElement("dd", null, current.cause === "device_associated" ? "device_associated\uFF08\u4F34\u968F\u8BBE\u5907\u53D8\u5316\uFF09" : current.cause || "\u2014"))), current.flags.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "ws-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u53EF\u6838\u67E5\u6807\u8BB0"), /* @__PURE__ */ React.createElement("div", { className: "ws-flags" }, current.flags.map((flag) => /* @__PURE__ */ React.createElement("span", { key: flag, className: "ws-flag" }, flag)))), /* @__PURE__ */ React.createElement("div", { className: "ws-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u5176\u4F59\u5B57\u6BB5"), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, Object.entries(current.raw).filter(([key]) => !["type", "start_s", "end_s", "duration_s", "duration_class", "cause", "candidate_id", "quality_flags", "review_flags"].includes(key)).filter(([, value]) => value !== "").slice(0, 14).map(([key, value]) => /* @__PURE__ */ React.createElement("div", { key }, /* @__PURE__ */ React.createElement("dt", null, key), /* @__PURE__ */ React.createElement("dd", null, value)))))), /* @__PURE__ */ React.createElement("p", { className: "ws-foot" }, "\u68C0\u6D4B\u4E0E\u7ED3\u8BBA\u6765\u81EA Detector V31\uFF1B\u672C\u5DE5\u5177\u53EA\u8D1F\u8D23\u753B\u56FE\u4E0E\u53E0\u52A0\u6807\u8BB0\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E\u3002")))
       );
     }
 
@@ -703,14 +907,59 @@ window.__ModuleLoader__.load({
     }
     .waveform-studio .ws-iframe-box .ws-report-hint { display: block; padding: 8px 14px; }
     .waveform-studio .ws-flag {
-      margin: 0;
-      padding: 9px 14px;
-      border-top: 1px solid var(--ws-border);
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
       background: var(--ws-amber-bg);
       color: var(--ws-amber);
       font-size: 10.5px;
-      line-height: 1.6;
     }
+
+    /* \u753B\u56FE\u5DE5\u5177\uFF1A\u5DE5\u5177\u680F\u3001\u533A\u95F4\u3001\u56FE\u4F8B */
+    .waveform-studio .ws-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--ws-border);
+      background: var(--ws-surface-2);
+    }
+    .waveform-studio .ws-btn.small { height: 26px; padding: 0 9px; font-size: 11.5px; }
+    .waveform-studio .ws-span {
+      margin-left: 4px;
+      color: var(--ws-muted);
+      font-size: 11px;
+      font-family: Consolas, monospace;
+    }
+    .waveform-studio .ws-badge {
+      margin-left: auto;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--ws-surface-3);
+      color: var(--ws-muted);
+      font-size: 10.5px;
+    }
+    .waveform-studio .ws-legend { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+    .waveform-studio .ws-chip {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--ws-surface-3);
+      color: var(--ws-muted);
+      font-size: 10px;
+      font-style: normal;
+      font-weight: 500;
+    }
+    .waveform-studio .ws-chip.small { margin-left: 6px; font-size: 9.5px; }
+    .waveform-studio .ws-chip-complete { background: var(--ws-accent-soft); color: var(--ws-accent-deep); }
+    .waveform-studio .ws-chip-short { background: var(--ws-surface-3); color: var(--ws-muted); }
+    .waveform-studio .ws-chip-truncated { background: var(--ws-amber-bg); color: var(--ws-amber); }
+    .waveform-studio .ws-chip-device { background: var(--ws-amber-bg); color: var(--ws-amber); }
+    .waveform-studio .ws-event-type { display: flex; align-items: center; flex-wrap: wrap; }
+    .waveform-studio .ws-flags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .waveform-studio .ws-canvas svg { cursor: grab; }
+    .waveform-studio .ws-canvas svg:active { cursor: grabbing; }
     `;
 
     // src/entry.tsx

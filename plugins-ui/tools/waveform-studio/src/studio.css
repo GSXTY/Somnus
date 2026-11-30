@@ -344,11 +344,56 @@
 }
 .waveform-studio .ws-iframe-box .ws-report-hint { display: block; padding: 8px 14px; }
 .waveform-studio .ws-flag {
-  margin: 0;
-  padding: 9px 14px;
-  border-top: 1px solid var(--ws-border);
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
   background: var(--ws-amber-bg);
   color: var(--ws-amber);
   font-size: 10.5px;
-  line-height: 1.6;
 }
+
+/* 画图工具：工具栏、区间、图例 */
+.waveform-studio .ws-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ws-border);
+  background: var(--ws-surface-2);
+}
+.waveform-studio .ws-btn.small { height: 26px; padding: 0 9px; font-size: 11.5px; }
+.waveform-studio .ws-span {
+  margin-left: 4px;
+  color: var(--ws-muted);
+  font-size: 11px;
+  font-family: Consolas, monospace;
+}
+.waveform-studio .ws-badge {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ws-surface-3);
+  color: var(--ws-muted);
+  font-size: 10.5px;
+}
+.waveform-studio .ws-legend { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.waveform-studio .ws-chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ws-surface-3);
+  color: var(--ws-muted);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 500;
+}
+.waveform-studio .ws-chip.small { margin-left: 6px; font-size: 9.5px; }
+.waveform-studio .ws-chip-complete { background: var(--ws-accent-soft); color: var(--ws-accent-deep); }
+.waveform-studio .ws-chip-short { background: var(--ws-surface-3); color: var(--ws-muted); }
+.waveform-studio .ws-chip-truncated { background: var(--ws-amber-bg); color: var(--ws-amber); }
+.waveform-studio .ws-chip-device { background: var(--ws-amber-bg); color: var(--ws-amber); }
+.waveform-studio .ws-event-type { display: flex; align-items: center; flex-wrap: wrap; }
+.waveform-studio .ws-flags { display: flex; flex-wrap: wrap; gap: 6px; }
+.waveform-studio .ws-canvas svg { cursor: grab; }
+.waveform-studio .ws-canvas svg:active { cursor: grabbing; }
