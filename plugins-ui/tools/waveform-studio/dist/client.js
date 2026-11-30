@@ -36,54 +36,42 @@ window.__ModuleLoader__.load({
 
     // src/WaveformStudio.tsx
     var import_react = require("react");
-    var CLASS_LABEL = {
-      complete: "\u5B8C\u6574 >10s",
-      short: "\u226410s \u8F85\u52A9",
-      truncated: "\u8FB9\u754C\u622A\u65AD"
-    };
-    var TRACK_CANDIDATES = [
+
+    // src/csvDataset.ts
+    var COLORS = ["#2f7d6b", "#c9761f", "#8b8f96", "#b8860b", "#7a4fb5", "#1f5fa8", "#c0392b"];
+    var MAX_TRACKS = 6;
+    var CHANNEL_RULES = [
       /^气压1$/,
       /^气压2$/,
       /差压/,
-      /控制压力/,
-      /治疗压/,
+      /^控制压力$/,
+      /^治疗压$/,
       /^流量$/,
       /漏气/
     ];
-    var COLORS = ["#2f7d6b", "#c9761f", "#8b8f96", "#b8860b", "#7a4fb5", "#1f5fa8", "#c0392b"];
-    function api() {
-      return window.somnusApi;
-    }
-    async function call(path, init) {
-      const bridge = api();
-      if (!bridge) throw new Error("Somnus \u63A5\u53E3\u6865\u672A\u5C31\u7EEA");
-      const response = await bridge.request(path, init);
-      const text = new TextDecoder().decode(response.body);
-      let data = {};
-      if (text) {
-        try {
-          data = JSON.parse(text);
-        } catch {
-          throw new Error("\u63A5\u53E3\u8FD4\u56DE\u4E86\u975E JSON \u5185\u5BB9");
-        }
+    function decodeBuffer(buffer) {
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+      } catch {
+        return new TextDecoder("gbk").decode(buffer);
       }
-      if (response.status < 200 || response.status >= 300) {
-        const message = data?.error;
-        throw new Error(typeof message === "string" ? message : `\u8BF7\u6C42\u5931\u8D25\uFF08${response.status}\uFF09`);
-      }
-      return data;
     }
-    function parseCsv(text) {
-      const rows = [];
-      let row = [];
+    function parseStamp(text) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(text);
+      if (!match) return NaN;
+      const [, y, mo, d, h, mi, s] = match;
+      return Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s)) / 1e3;
+    }
+    function splitLine(line) {
+      if (!line.includes('"')) return line.split(",");
+      const out = [];
       let field = "";
       let quoted = false;
-      const source = text.replace(/^\uFEFF/, "");
-      for (let i = 0; i < source.length; i += 1) {
-        const ch = source[i];
+      for (let i = 0; i < line.length; i += 1) {
+        const ch = line[i];
         if (quoted) {
           if (ch === '"') {
-            if (source[i + 1] === '"') {
+            if (line[i + 1] === '"') {
               field += '"';
               i += 1;
             } else quoted = false;
@@ -95,43 +83,126 @@ window.__ModuleLoader__.load({
           continue;
         }
         if (ch === ",") {
-          row.push(field);
+          out.push(field);
           field = "";
           continue;
         }
-        if (ch === "\n") {
-          row.push(field);
-          rows.push(row);
-          row = [];
-          field = "";
-          continue;
-        }
-        if (ch === "\r") continue;
         field += ch;
       }
-      if (field !== "" || row.length) {
-        row.push(field);
-        rows.push(row);
-      }
-      if (!rows.length) return [];
-      const header = rows[0].map((name) => name.trim());
-      return rows.slice(1).filter((values) => values.some((value) => value !== "")).map((values) => Object.fromEntries(header.map((name, index) => [name, values[index] ?? ""])));
+      out.push(field);
+      return out;
     }
-    function toMark(row) {
-      const start = Number(row.start_s);
-      const end = Number(row.end_s);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return void 0;
-      const duration = Number(row.duration_s);
+    function pickTrackColumns(header) {
+      const available = header.map((name, index) => ({ name: name.trim(), index })).slice(1);
+      const picked = [];
+      for (const pattern of CHANNEL_RULES) {
+        const found = available.find((item) => pattern.test(item.name) && !picked.some((p) => p.index === item.index));
+        if (found) picked.push(found);
+        if (picked.length >= MAX_TRACKS) break;
+      }
+      if (!picked.length) picked.push(...available.slice(0, 3));
+      return picked;
+    }
+    function parseDataset(text, name) {
+      const started = Date.now();
+      const lines = text.split("\n");
+      if (lines.length < 3) throw new Error("CSV \u81F3\u5C11\u9700\u8981\u4E24\u884C\u6570\u636E");
+      const header = splitLine(lines[0]).map((value) => value.replace(/^\uFEFF/, "").trim());
+      const columns = pickTrackColumns(header);
+      if (!columns.length) throw new Error("\u6CA1\u6709\u627E\u5230\u53EF\u7ED8\u5236\u7684\u6570\u503C\u901A\u9053");
+      const capacity = lines.length;
+      const stampAt = new Float64Array(capacity);
+      const values = columns.map(() => new Float64Array(capacity));
+      let n = 0;
+      let skipped = 0;
+      let startText = "";
+      for (let i2 = 1; i2 < lines.length; i2 += 1) {
+        const line = lines[i2];
+        if (!line || line.length < 4) {
+          skipped += 1;
+          continue;
+        }
+        const cells = splitLine(line);
+        const stamp = parseStamp(cells[0] ?? "");
+        if (!Number.isFinite(stamp)) {
+          skipped += 1;
+          continue;
+        }
+        if (!startText) startText = (cells[0] ?? "").trim();
+        stampAt[n] = stamp;
+        for (let c = 0; c < columns.length; c += 1) {
+          const value = Number(cells[columns[c].index]);
+          values[c][n] = Number.isFinite(value) ? value : NaN;
+        }
+        n += 1;
+      }
+      if (n < 2) throw new Error("\u6CA1\u6709\u89E3\u6790\u5230\u6709\u6548\u6570\u636E\u884C");
+      const times = new Float64Array(n);
+      const base = stampAt[0];
+      let i = 0;
+      while (i < n) {
+        let j = i;
+        while (j + 1 < n && stampAt[j + 1] === stampAt[i]) j += 1;
+        const span = j - i + 1;
+        for (let k = 0; k < span; k += 1) times[i + k] = stampAt[i] - base + (span > 1 ? k / span : 0);
+        i = j + 1;
+      }
+      const tracks = columns.map((column, index) => ({
+        name: column.name,
+        values: values[index].subarray(0, n),
+        color: COLORS[index % COLORS.length]
+      }));
       return {
-        type: row.type || "event",
-        start,
-        end,
-        duration: Number.isFinite(duration) ? duration : end - start,
-        durationClass: row.duration_class || "",
-        cause: row.cause || "",
-        flags: (row.quality_flags || row.review_flags || "").split(/[;,]/).map((v) => v.trim()).filter(Boolean),
-        raw: row
+        dataset: {
+          name,
+          start: startText,
+          duration: times[n - 1],
+          times: times.subarray(0, n),
+          tracks
+        },
+        rows: n,
+        skipped,
+        milliseconds: Date.now() - started
       };
+    }
+    async function readDataset(file, onProgress) {
+      onProgress?.("\u6B63\u5728\u89E3\u7801 CSV\u2026");
+      const text = decodeBuffer(await file.arrayBuffer());
+      onProgress?.("\u6B63\u5728\u89E3\u6790\u6570\u636E\u884C\u2026");
+      return parseDataset(text, file.name ?? "recording.csv");
+    }
+    function parseMarks(text) {
+      const rows = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
+      if (!rows.length) return [];
+      const header = splitLine(rows[0]).map((value) => value.trim());
+      return rows.slice(1).map((line) => {
+        const cells = splitLine(line);
+        const row = Object.fromEntries(header.map((name, index) => [name, cells[index] ?? ""]));
+        const start = Number(row.start_s);
+        const end = Number(row.end_s);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return void 0;
+        const duration = Number(row.duration_s);
+        return {
+          type: row.type || "event",
+          start,
+          end,
+          duration: Number.isFinite(duration) ? duration : end - start,
+          durationClass: row.duration_class || "",
+          cause: row.cause || "",
+          flags: (row.quality_flags || row.review_flags || "").split(/[;,]/).map((v) => v.trim()).filter(Boolean),
+          raw: row
+        };
+      }).filter((item) => item !== void 0);
+    }
+    function lowerBound(times, value) {
+      let lo = 0;
+      let hi = times.length;
+      while (lo < hi) {
+        const mid = lo + hi >> 1;
+        if (times[mid] < value) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
     }
     function makeClock(start) {
       const base = start ? Date.parse(start.replace(" ", "T")) : NaN;
@@ -144,27 +215,17 @@ window.__ModuleLoader__.load({
         return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}:${String(at.getSeconds()).padStart(2, "0")}`;
       };
     }
-    var PLOT_LEFT = 58;
-    var PLOT_RIGHT = 986;
-    var TRACK_HEIGHT = 156;
-    var TRACK_GAP = 18;
-    var AXIS_HEIGHT = 26;
-    var MIN_SPAN = 3;
-    function pickTracks(channels) {
-      const chosen = [];
-      for (const pattern of TRACK_CANDIDATES) {
-        const found = channels.find((name) => pattern.test(name));
-        if (found && !chosen.includes(found)) chosen.push(found);
-        if (chosen.length >= 6) break;
-      }
-      if (!chosen.length) chosen.push(...channels.slice(0, 3));
-      return chosen;
-    }
+
+    // src/WaveformStudio.tsx
+    var MIN_SPAN = 0.5;
+    var CLASS_LABEL = {
+      complete: "\u5B8C\u6574 >10s",
+      short: "\u226410s \u8F85\u52A9",
+      truncated: "\u8FB9\u754C\u622A\u65AD"
+    };
     function WaveformStudio() {
-      const [meta, setMeta] = (0, import_react.useState)();
-      const [tracks, setTracks] = (0, import_react.useState)([]);
+      const [dataset, setDataset] = (0, import_react.useState)();
       const [hidden, setHidden] = (0, import_react.useState)([]);
-      const [series, setSeries] = (0, import_react.useState)();
       const [viewport, setViewport] = (0, import_react.useState)({ from: 0, to: 60 });
       const [marks, setMarks] = (0, import_react.useState)([]);
       const [markSource, setMarkSource] = (0, import_react.useState)("");
@@ -174,46 +235,14 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = (0, import_react.useState)("");
       const [dragging, setDragging] = (0, import_react.useState)(false);
       const [hover, setHover] = (0, import_react.useState)();
-      const [runInfo, setRunInfo] = (0, import_react.useState)();
-      const [mode, setMode] = (0, import_react.useState)("light");
       const csvRef = (0, import_react.useRef)(null);
       const markRef = (0, import_react.useRef)(null);
       const plotRef = (0, import_react.useRef)(null);
       const dragRef = (0, import_react.useRef)();
-      const requestRef = (0, import_react.useRef)(0);
-      const bytesRef = (0, import_react.useRef)();
-      const duration = meta?.duration ?? 0;
-      const clock = (0, import_react.useMemo)(() => makeClock(meta?.start), [meta?.start]);
-      const shown = (0, import_react.useMemo)(() => tracks.filter((name) => !hidden.includes(name)), [tracks, hidden]);
-      const loadWave = (0, import_react.useCallback)(async (target, names, from, to) => {
-        if (!names.length) return;
-        const ticket = ++requestRef.current;
-        setBusy("wave");
-        try {
-          const query = new URLSearchParams({
-            start: String(Math.max(0, from)),
-            end: String(Math.min(target.duration ?? to, to)),
-            pixels: "1800"
-          });
-          for (const name of names) query.append("channel", name);
-          const data = await call(`/api/wave?${query.toString()}`);
-          if (ticket !== requestRef.current) return;
-          setSeries(data);
-        } finally {
-          if (ticket === requestRef.current) setBusy("");
-        }
-      }, []);
-      (0, import_react.useEffect)(() => {
-        if (!meta || !shown.length) return;
-        const timer = window.setTimeout(() => {
-          void loadWave(meta, shown, viewport.from, viewport.to).catch((failure) => {
-            setError(failure instanceof Error ? failure.message : "\u8BFB\u53D6\u6CE2\u5F62\u5931\u8D25");
-          });
-        }, 140);
-        return () => window.clearTimeout(timer);
-      }, [meta, shown, viewport, loadWave]);
+      const duration = dataset?.duration ?? 0;
+      const clock = (0, import_react.useMemo)(() => makeClock(dataset?.start), [dataset?.start]);
+      const shown = (0, import_react.useMemo)(() => (dataset?.tracks ?? []).filter((t) => !hidden.includes(t.name)), [dataset, hidden]);
       const importCsv = (0, import_react.useCallback)(async (file) => {
-        if (busy === "scan") return;
         setBusy("import");
         setError("");
         setNotice("");
@@ -221,32 +250,21 @@ window.__ModuleLoader__.load({
         setMarkSource("");
         setSelected(-1);
         try {
-          const bytes = await file.arrayBuffer();
-          bytesRef.current = bytes;
-          const data = await call("/api/open", {
-            method: "POST",
-            headers: { "Content-Type": "text/csv", "X-Filename": encodeURIComponent(file.name) },
-            body: bytes
-          });
-          const picked = pickTracks(data.channels ?? []);
-          setMeta(data);
-          setTracks(picked);
+          const data = await readDataset(file, (text) => setNotice(text));
+          setDataset(data);
           setHidden([]);
-          const span = data.duration ?? 60;
-          setViewport({ from: 0, to: span });
-          await loadWave(data, picked, 0, span);
-          setNotice(`${data.name ?? file.name} \xB7 ${(data.duration ?? 0).toFixed(1)} \u79D2 \xB7 ${picked.length} \u4E2A\u901A\u9053`);
+          setViewport({ from: 0, to: data.duration || 60 });
+          setNotice(`${data.name} \xB7 ${data.duration.toFixed(1)} \u79D2 \xB7 ${data.tracks.length} \u4E2A\u901A\u9053 \xB7 \u5168\u5206\u8FA8\u7387\u7ED8\u5236`);
         } catch (failure) {
-          setError(failure instanceof Error ? failure.message : "\u5BFC\u5165\u5931\u8D25");
-          setMeta(void 0);
-          setSeries(void 0);
+          setError(failure instanceof Error ? failure.message : "\u89E3\u6790 CSV \u5931\u8D25");
+          setDataset(void 0);
         } finally {
           setBusy("");
         }
-      }, [busy, loadWave]);
+      }, []);
       const importMarks = (0, import_react.useCallback)(async (file) => {
         try {
-          const parsed = parseCsv(await file.text()).map(toMark).filter((item) => item !== void 0);
+          const parsed = parseMarks(await file.text());
           setMarks(parsed);
           setMarkSource(file.name);
           setSelected(parsed.length ? 0 : -1);
@@ -256,76 +274,32 @@ window.__ModuleLoader__.load({
           setError(failure instanceof Error ? failure.message : "\u8BFB\u53D6\u4E8B\u4EF6\u6587\u4EF6\u5931\u8D25");
         }
       }, []);
-      const runDetector = (0, import_react.useCallback)(async () => {
-        if (!meta || busy) return;
-        setBusy("scan");
-        setError("");
-        setNotice("");
-        setRunInfo({ status: "running", elapsed: 0, log: [] });
-        try {
-          const started = await call("/api/expert/runs", {
-            method: "POST",
-            headers: {
-              "Content-Type": "text/csv",
-              "X-Filename": encodeURIComponent(meta.name || "recording.csv"),
-              "X-Mode": mode
-            },
-            body: bytesRef.current
-          });
-          const poll = async () => {
-            const status = await call(
-              `/api/expert/runs/${started.id}`
-            );
-            setRunInfo({ status: status.status, elapsed: status.elapsed ?? 0, log: status.log ?? [] });
-            if (status.status === "running") {
-              window.setTimeout(() => {
-                void poll();
-              }, 1200);
-              return;
-            }
-            if (status.status === "failed") {
-              setError(status.error || "Detector \u672A\u80FD\u5B8C\u6210");
-              setBusy("");
-              return;
-            }
-            const packet = await call(`/api/expert/runs/${started.id}/events`);
-            const parsed = (packet.events ?? []).map(toMark).filter((item) => item !== void 0);
-            setMarks(parsed);
-            setMarkSource(`Detector \xB7 ${mode}`);
-            setSelected(parsed.length ? 0 : -1);
-            setNotice(`Detector \u5B8C\u6210\uFF1A${parsed.length} \u6BB5\u4FDD\u7559\u4E8B\u4EF6`);
-            setBusy("");
-          };
-          void poll();
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : "\u542F\u52A8 Detector \u5931\u8D25");
-          setRunInfo(void 0);
-          setBusy("");
-        }
-      }, [busy, meta, mode]);
       const chart = (0, import_react.useMemo)(() => {
-        if (!series || !shown.length) return void 0;
+        if (!dataset || !shown.length) return void 0;
         const span = viewport.to - viewport.from || 1;
         const width = PLOT_RIGHT - PLOT_LEFT;
-        const perColumn = span / width;
+        const fromIndex = Math.max(0, lowerBound(dataset.times, viewport.from) - 1);
+        const toIndex = Math.min(dataset.times.length, lowerBound(dataset.times, viewport.to) + 2);
         const height = shown.length * (TRACK_HEIGHT + TRACK_GAP) - TRACK_GAP + AXIS_HEIGHT;
         const x = (value) => PLOT_LEFT + (value - viewport.from) / span * width;
-        const tracksView = shown.map((name, index) => {
-          const points = series.series[name] ?? [];
-          const columns = /* @__PURE__ */ new Map();
+        const tracksView = shown.map((track) => {
+          const index = dataset.tracks.indexOf(track);
+          const perColumn = /* @__PURE__ */ new Map();
           let min = Infinity;
           let max = -Infinity;
-          for (const [at, value] of points) {
-            if (typeof value !== "number" || !Number.isFinite(value)) continue;
+          let count = 0;
+          for (let i = fromIndex; i < toIndex; i += 1) {
+            const value = track.values[i];
+            if (!Number.isFinite(value)) continue;
             if (value < min) min = value;
             if (value > max) max = value;
-            if (at < viewport.from || at > viewport.to) continue;
-            const column = Math.round((at - viewport.from) / perColumn);
-            const current2 = columns.get(column);
+            count += 1;
+            const column = Math.round((dataset.times[i] - viewport.from) / span * width);
+            const current2 = perColumn.get(column);
             if (current2) {
               if (value < current2.min) current2.min = value;
               if (value > current2.max) current2.max = value;
-            } else columns.set(column, { min: value, max: value });
+            } else perColumn.set(column, { min: value, max: value });
           }
           if (!Number.isFinite(min) || !Number.isFinite(max)) {
             min = 0;
@@ -338,45 +312,42 @@ window.__ModuleLoader__.load({
           const pad = (max - min) * 0.08;
           min -= pad;
           max += pad;
-          const top = index * (TRACK_HEIGHT + TRACK_GAP);
+          const top = shown.indexOf(track) * (TRACK_HEIGHT + TRACK_GAP);
           const y = (value) => top + TRACK_HEIGHT - (value - min) / (max - min) * TRACK_HEIGHT;
-          const secondsPerPoint = span / Math.max(1, points.length);
-          const sparse = secondsPerPoint < 1.5;
+          const sparse = count < width * 2;
           let path = "";
           if (sparse) {
             let pen = false;
-            for (const [at, value] of points) {
-              if (typeof value !== "number" || !Number.isFinite(value)) {
+            for (let i = fromIndex; i < toIndex; i += 1) {
+              const value = track.values[i];
+              if (!Number.isFinite(value)) {
                 pen = false;
                 continue;
               }
-              if (at < viewport.from || at > viewport.to) continue;
-              path += `${pen ? " L" : " M"}${x(at).toFixed(1)},${y(value).toFixed(1)}`;
+              path += `${pen ? " L" : " M"}${x(dataset.times[i]).toFixed(2)},${y(value).toFixed(2)}`;
               pen = true;
             }
           }
-          const bars = sparse ? [] : [...columns.entries()].map(([column, range]) => ({
-            x: PLOT_LEFT + column,
-            top: y(range.max),
-            bottom: y(range.min)
-          }));
-          const ticks = [0, 0.5, 1].map((part) => {
-            const value = max - (max - min) * part;
-            return { value, y: top + TRACK_HEIGHT * part };
-          });
           return {
-            name,
+            name: track.name,
+            color: track.color,
             top,
             y,
-            bars,
             path,
-            ticks,
-            unit: meta?.channel_units?.[name] ?? "",
-            color: COLORS[tracks.indexOf(name) % COLORS.length]
+            bars: sparse ? [] : [...perColumn.entries()].map(([column, range]) => ({
+              x: PLOT_LEFT + column,
+              top: y(range.max),
+              bottom: y(range.min)
+            })),
+            ticks: [0, 0.5, 1].map((part) => ({
+              value: max - (max - min) * part,
+              y: top + TRACK_HEIGHT * part
+            })),
+            index
           };
         });
-        return { x, tracks: tracksView, height, width };
-      }, [meta, series, shown, tracks, viewport]);
+        return { x, tracks: tracksView, height };
+      }, [dataset, shown, viewport]);
       const zoom = (0, import_react.useCallback)((factor, anchor) => {
         const span = viewport.to - viewport.from;
         const target = Math.min(Math.max(span * factor, MIN_SPAN), Math.max(duration, MIN_SPAN));
@@ -412,16 +383,13 @@ window.__ModuleLoader__.load({
         setSelected(index);
         const mark = marks[index];
         if (!mark) return;
-        const margin = Math.max(5, (mark.end - mark.start) * 1.2);
+        const margin = Math.max(3, (mark.end - mark.start) * 1.5);
         setViewport({ from: Math.max(0, mark.start - margin), to: Math.min(duration, mark.end + margin) });
       }, [duration, marks]);
       const current = selected >= 0 ? marks[selected] : void 0;
       const legend = (0, import_react.useMemo)(() => {
         const counts = /* @__PURE__ */ new Map();
-        for (const mark of marks) {
-          const key = mark.durationClass || "unknown";
-          counts.set(key, (counts.get(key) ?? 0) + 1);
-        }
+        for (const mark of marks) counts.set(mark.durationClass || "unknown", (counts.get(mark.durationClass || "unknown") ?? 0) + 1);
         return counts;
       }, [marks]);
       return /* @__PURE__ */ React.createElement(
@@ -443,7 +411,7 @@ window.__ModuleLoader__.load({
             else void importCsv(file);
           }
         },
-        /* @__PURE__ */ React.createElement("header", { className: "ws-head" }, /* @__PURE__ */ React.createElement("div", { className: "ws-title" }, /* @__PURE__ */ React.createElement("h1", null, "CSV \u6570\u636E\u53EF\u89C6\u5316"), /* @__PURE__ */ React.createElement("p", null, "\u591A\u901A\u9053\u6CE2\u5F62\u6D4F\u89C8 \xB7 \u53E0\u52A0 Detector \u4E8B\u4EF6 \xB7 \u5DE5\u7A0B\u6CE2\u5F62\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E")), /* @__PURE__ */ React.createElement("div", { className: "ws-actions" }, /* @__PURE__ */ React.createElement(
+        /* @__PURE__ */ React.createElement("header", { className: "ws-head" }, /* @__PURE__ */ React.createElement("div", { className: "ws-title" }, /* @__PURE__ */ React.createElement("h1", null, "CSV \u6570\u636E\u53EF\u89C6\u5316"), /* @__PURE__ */ React.createElement("p", null, "\u5168\u5206\u8FA8\u7387\u6CE2\u5F62 \xB7 \u53E0\u52A0 Detector \u4E8B\u4EF6 \xB7 \u5DE5\u7A0B\u6CE2\u5F62\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E")), /* @__PURE__ */ React.createElement("div", { className: "ws-actions" }, /* @__PURE__ */ React.createElement(
           "input",
           {
             ref: csvRef,
@@ -477,17 +445,8 @@ window.__ModuleLoader__.load({
             disabled: busy === "import",
             onClick: () => csvRef.current?.click()
           },
-          busy === "import" ? "\u5BFC\u5165\u4E2D\u2026" : "\u5BFC\u5165 CSV"
-        ), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn", onClick: () => markRef.current?.click() }, "\u53E0\u52A0\u4E8B\u4EF6\u8868"), /* @__PURE__ */ React.createElement("label", { className: "ws-mode" }, "\u68C0\u6D4B", /* @__PURE__ */ React.createElement("select", { value: mode, onChange: (event) => setMode(event.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "light" }, "\u8F7B\u91CF"), /* @__PURE__ */ React.createElement("option", { value: "fast" }, "\u5FEB\u901F"), /* @__PURE__ */ React.createElement("option", { value: "deep" }, "\u6DF1\u5EA6"))), /* @__PURE__ */ React.createElement(
-          "button",
-          {
-            type: "button",
-            className: "ws-btn primary",
-            disabled: !meta || busy !== "",
-            onClick: () => void runDetector()
-          },
-          busy === "scan" ? "Detector \u8FD0\u884C\u4E2D\u2026" : "\u8FD0\u884C\u68C0\u6D4B"
-        ))),
+          busy === "import" ? "\u89E3\u6790\u4E2D\u2026" : "\u5BFC\u5165 CSV"
+        ), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn", onClick: () => markRef.current?.click() }, "\u53E0\u52A0\u4E8B\u4EF6\u8868"))),
         error && /* @__PURE__ */ React.createElement("p", { className: "ws-error", role: "alert" }, error),
         !error && notice && /* @__PURE__ */ React.createElement("p", { className: "ws-notice", role: "status" }, notice),
         /* @__PURE__ */ React.createElement("div", { className: "ws-body" }, /* @__PURE__ */ React.createElement("section", { className: "ws-main" }, /* @__PURE__ */ React.createElement("div", { className: "ws-toolbar" }, /* @__PURE__ */ React.createElement(
@@ -495,16 +454,16 @@ window.__ModuleLoader__.load({
           {
             type: "button",
             className: "ws-btn small",
-            disabled: !meta,
+            disabled: !dataset,
             onClick: () => setViewport({ from: 0, to: duration || 60 })
           },
           "\u5168\u89C8"
-        ), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !meta, onClick: () => zoom(0.5) }, "\u653E\u5927"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !meta, onClick: () => zoom(2) }, "\u7F29\u5C0F"), /* @__PURE__ */ React.createElement(
+        ), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !dataset, onClick: () => zoom(0.5) }, "\u653E\u5927"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !dataset, onClick: () => zoom(2) }, "\u7F29\u5C0F"), /* @__PURE__ */ React.createElement(
           "button",
           {
             type: "button",
             className: "ws-btn small",
-            disabled: !meta,
+            disabled: !dataset,
             onClick: () => pan(-(viewport.to - viewport.from) * 0.3)
           },
           "\u2190"
@@ -513,30 +472,30 @@ window.__ModuleLoader__.load({
           {
             type: "button",
             className: "ws-btn small",
-            disabled: !meta,
+            disabled: !dataset,
             onClick: () => pan((viewport.to - viewport.from) * 0.3)
           },
           "\u2192"
-        ), /* @__PURE__ */ React.createElement("span", { className: "ws-span" }, clock(viewport.from), " \u2013 ", clock(viewport.to), "\uFF08", Math.round(viewport.to - viewport.from), " s\uFF09"), markSource && /* @__PURE__ */ React.createElement("span", { className: "ws-badge" }, "\u4E8B\u4EF6\u6E90\uFF1A", markSource, "\uFF08", marks.length, "\uFF09"), busy === "wave" && /* @__PURE__ */ React.createElement("span", { className: "ws-badge" }, "\u8BFB\u53D6\u4E2D\u2026")), tracks.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "ws-channels" }, tracks.map((name, index) => {
-          const off = hidden.includes(name);
+        ), /* @__PURE__ */ React.createElement("span", { className: "ws-span" }, clock(viewport.from), " \u2013 ", clock(viewport.to), "\uFF08", (viewport.to - viewport.from).toFixed(1), " s\uFF09"), markSource && /* @__PURE__ */ React.createElement("span", { className: "ws-badge" }, "\u4E8B\u4EF6\u6E90\uFF1A", markSource, "\uFF08", marks.length, "\uFF09")), dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-channels" }, dataset.tracks.map((track, index) => {
+          const off = hidden.includes(track.name);
           return /* @__PURE__ */ React.createElement(
             "button",
             {
-              key: name,
+              key: track.name,
               type: "button",
               className: "ws-channel",
               "data-off": off ? "true" : void 0,
-              onClick: () => setHidden((prev) => off ? prev.filter((item) => item !== name) : [...prev, name]),
+              onClick: () => setHidden((prev) => off ? prev.filter((name) => name !== track.name) : [...prev, track.name]),
               title: off ? "\u70B9\u51FB\u663E\u793A" : "\u70B9\u51FB\u9690\u85CF"
             },
             /* @__PURE__ */ React.createElement("i", { style: { background: COLORS[index % COLORS.length] } }),
-            name
+            track.name
           );
-        })), /* @__PURE__ */ React.createElement("div", { className: "ws-canvas" }, !meta && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("path", { d: "M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" })), /* @__PURE__ */ React.createElement("b", null, "\u628A CSV \u62D6\u8FDB\u6765\uFF0C\u6216\u70B9\u300C\u5BFC\u5165 CSV\u300D"), /* @__PURE__ */ React.createElement("span", null, "\u591A\u901A\u9053\u7EB5\u5411\u6392\u5217\uFF1B\u6EDA\u8F6E\u7F29\u653E\u3001\u62D6\u52A8\u5E73\u79FB\uFF1B\u518D\u53E0\u52A0 Detector \u7684\u4E8B\u4EF6")), meta && !chart && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("b", null, "\u6B63\u5728\u8BFB\u53D6\u6CE2\u5F62\u2026")), chart && /* @__PURE__ */ React.createElement(
+        })), /* @__PURE__ */ React.createElement("div", { className: "ws-canvas" }, !dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("path", { d: "M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" })), /* @__PURE__ */ React.createElement("b", null, "\u628A CSV \u62D6\u8FDB\u6765\uFF0C\u6216\u70B9\u300C\u5BFC\u5165 CSV\u300D"), /* @__PURE__ */ React.createElement("span", null, "\u6309\u539F\u59CB\u91C7\u6837\u5168\u5206\u8FA8\u7387\u7ED8\u5236\uFF08\u4E0E Detector \u540C\u4E00\u5957\u65F6\u57FA\uFF09\uFF1B\u6EDA\u8F6E\u7F29\u653E\u3001\u62D6\u52A8\u5E73\u79FB")), chart && /* @__PURE__ */ React.createElement(
           "svg",
           {
             ref: plotRef,
-            viewBox: `0 0 1000 ${chart.height}`,
+            viewBox: `0 0 ${VIEW_WIDTH} ${chart.height}`,
             preserveAspectRatio: "none",
             style: { height: chart.height },
             onWheel: (event) => {
@@ -559,8 +518,7 @@ window.__ModuleLoader__.load({
               const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
               if (dragRef.current) {
                 const perPixel = (dragRef.current.to - dragRef.current.from) / rect.width;
-                const moved = (dragRef.current.x - event.clientX) * perPixel;
-                pan(moved);
+                pan((dragRef.current.x - event.clientX) * perPixel);
                 return;
               }
               setHover({ ratio, time: viewport.from + (viewport.to - viewport.from) * ratio });
@@ -581,9 +539,10 @@ window.__ModuleLoader__.load({
               stroke: "currentColor",
               strokeOpacity: ".08"
             }
-          ), track.ticks.map((tick, index) => /* @__PURE__ */ React.createElement("g", { key: index }, /* @__PURE__ */ React.createElement(
+          ), track.ticks.map((tick, index) => /* @__PURE__ */ React.createElement(
             "text",
             {
+              key: index,
               x: PLOT_LEFT - 6,
               y: tick.y + 3.5,
               textAnchor: "end",
@@ -593,18 +552,7 @@ window.__ModuleLoader__.load({
               opacity: ".55"
             },
             Math.abs(tick.value) >= 100 ? tick.value.toFixed(0) : tick.value.toFixed(1)
-          ))), /* @__PURE__ */ React.createElement(
-            "text",
-            {
-              x: PLOT_LEFT - 6,
-              y: track.top + 12,
-              textAnchor: "end",
-              fontSize: "9.5",
-              fill: "currentColor",
-              opacity: ".45"
-            },
-            track.unit
-          ), /* @__PURE__ */ React.createElement("g", { stroke: track.color, strokeWidth: "1", vectorEffect: "non-scaling-stroke" }, track.path ? /* @__PURE__ */ React.createElement("path", { d: track.path, fill: "none", strokeWidth: "1.2", strokeLinejoin: "round" }) : track.bars.map((bar) => /* @__PURE__ */ React.createElement("line", { key: bar.x, x1: bar.x, x2: bar.x, y1: bar.top, y2: bar.bottom }))), /* @__PURE__ */ React.createElement(
+          )), /* @__PURE__ */ React.createElement("g", { stroke: track.color, strokeWidth: "1", vectorEffect: "non-scaling-stroke" }, track.path ? /* @__PURE__ */ React.createElement("path", { d: track.path, fill: "none", strokeWidth: "1.2", strokeLinejoin: "round" }) : track.bars.map((bar) => /* @__PURE__ */ React.createElement("line", { key: bar.x, x1: bar.x, x2: bar.x, y1: bar.top, y2: bar.bottom }))), /* @__PURE__ */ React.createElement(
             "text",
             {
               x: PLOT_RIGHT - 4,
@@ -621,8 +569,7 @@ window.__ModuleLoader__.load({
             const left = Math.max(PLOT_LEFT, chart.x(mark.start));
             const right = Math.min(PLOT_RIGHT, chart.x(mark.end));
             const active = index === selected;
-            const device = mark.cause === "device_associated";
-            const color = device ? "var(--ws-amber, #b7791f)" : "var(--ws-accent, #2f7d6b)";
+            const color = mark.cause === "device_associated" ? "var(--ws-amber, #b7791f)" : "var(--ws-accent, #2f7d6b)";
             return /* @__PURE__ */ React.createElement("g", { key: index, onClick: () => focusMark(index), style: { cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
               "rect",
               {
@@ -663,7 +610,7 @@ window.__ModuleLoader__.load({
           hover && /* @__PURE__ */ React.createElement(
             "text",
             {
-              x: Math.min(PLOT_RIGHT - 70, PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio + 5),
+              x: Math.min(PLOT_RIGHT - 80, PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio + 5),
               y: 12,
               fontSize: "10.5",
               fontFamily: "Consolas, monospace",
@@ -672,7 +619,7 @@ window.__ModuleLoader__.load({
             },
             clock(hover.time)
           )
-        )), /* @__PURE__ */ React.createElement("div", { className: "ws-list-head" }, /* @__PURE__ */ React.createElement("h2", null, "\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", { className: "ws-legend" }, [...legend.entries()].map(([key, count]) => /* @__PURE__ */ React.createElement("em", { key, className: "ws-chip ws-chip-" + (key || "unknown") }, CLASS_LABEL[key] ?? key, " ", count)), marks.length === 0 && /* @__PURE__ */ React.createElement("em", { className: "ws-chip" }, "\u672A\u53E0\u52A0"))), /* @__PURE__ */ React.createElement("div", { className: "ws-list" }, !marks.length && /* @__PURE__ */ React.createElement("p", { className: "ws-list-empty" }, "\u70B9\u300C\u53E0\u52A0\u4E8B\u4EF6\u8868\u300D\u8BFB\u5165 Detector \u7684 ", /* @__PURE__ */ React.createElement("code", null, "reviewed_events.csv"), "\uFF0C\u6216\u76F4\u63A5\u70B9\u300C\u8FD0\u884C\u68C0\u6D4B\u300D\u3002"), marks.map((mark, index) => /* @__PURE__ */ React.createElement(
+        )), /* @__PURE__ */ React.createElement("div", { className: "ws-list-head" }, /* @__PURE__ */ React.createElement("h2", null, "\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", { className: "ws-legend" }, [...legend.entries()].map(([key, count]) => /* @__PURE__ */ React.createElement("em", { key, className: "ws-chip ws-chip-" + (key || "unknown") }, CLASS_LABEL[key] ?? key, " ", count)), marks.length === 0 && /* @__PURE__ */ React.createElement("em", { className: "ws-chip" }, "\u672A\u53E0\u52A0"))), /* @__PURE__ */ React.createElement("div", { className: "ws-list" }, !marks.length && /* @__PURE__ */ React.createElement("p", { className: "ws-list-empty" }, "\u70B9\u300C\u53E0\u52A0\u4E8B\u4EF6\u8868\u300D\u8BFB\u5165 Detector \u7684 ", /* @__PURE__ */ React.createElement("code", null, "reviewed_events.csv"), "\u3002"), marks.map((mark, index) => /* @__PURE__ */ React.createElement(
           "button",
           {
             key: index,
@@ -684,7 +631,7 @@ window.__ModuleLoader__.load({
           /* @__PURE__ */ React.createElement("span", { className: "ws-event-time" }, clock(mark.start), "\u2013", clock(mark.end)),
           /* @__PURE__ */ React.createElement("span", { className: "ws-event-type" }, mark.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : mark.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : mark.type, /* @__PURE__ */ React.createElement("em", { className: "ws-chip small ws-chip-" + (mark.durationClass || "unknown") }, CLASS_LABEL[mark.durationClass] ?? "\u672A\u5206\u7C7B"), mark.cause === "device_associated" && /* @__PURE__ */ React.createElement("em", { className: "ws-chip small ws-chip-device" }, "\u8BBE\u5907\u76F8\u5173")),
           /* @__PURE__ */ React.createElement("span", { className: "ws-event-dur" }, mark.duration.toFixed(1), " s")
-        ))), runInfo && runInfo.log.length > 0 && /* @__PURE__ */ React.createElement("details", { className: "ws-log" }, /* @__PURE__ */ React.createElement("summary", null, "Detector \u65E5\u5FD7 \xB7 ", runInfo.status, " \xB7 ", runInfo.elapsed, "s"), /* @__PURE__ */ React.createElement("pre", null, runInfo.log.join("\n")))), /* @__PURE__ */ React.createElement("aside", { className: "ws-panel", "aria-label": "\u4E8B\u4EF6\u8BE6\u60C5" }, !current && /* @__PURE__ */ React.createElement("div", { className: "ws-panel-empty" }, /* @__PURE__ */ React.createElement("b", null, "\u672A\u9009\u62E9\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", null, "\u70B9\u753B\u5E03\u4E0A\u7684\u8272\u5757\u6216\u4E0B\u65B9\u5217\u8868\u91CC\u7684\u4EFB\u610F\u4E00\u6761\uFF0C\u56FE\u4F1A\u8DF3\u5230\u8BE5\u6BB5\u5E76\u663E\u793A\u5B57\u6BB5\u3002")), current && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "ws-panel-head" }, /* @__PURE__ */ React.createElement("h2", null, current.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : current.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : current.type), /* @__PURE__ */ React.createElement("p", null, current.raw.candidate_id ?? "\u2014")), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u8D77\u70B9"), /* @__PURE__ */ React.createElement("dd", null, current.start.toFixed(2), " s \xB7 ", clock(current.start))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u7EC8\u70B9"), /* @__PURE__ */ React.createElement("dd", null, current.end.toFixed(2), " s \xB7 ", clock(current.end))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F"), /* @__PURE__ */ React.createElement("dd", null, current.duration.toFixed(1), " s")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F\u5206\u7C7B"), /* @__PURE__ */ React.createElement("dd", null, CLASS_LABEL[current.durationClass] ?? current.durationClass ?? "\u2014")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u5F52\u56E0"), /* @__PURE__ */ React.createElement("dd", null, current.cause === "device_associated" ? "device_associated\uFF08\u4F34\u968F\u8BBE\u5907\u53D8\u5316\uFF09" : current.cause || "\u2014"))), current.flags.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "ws-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u53EF\u6838\u67E5\u6807\u8BB0"), /* @__PURE__ */ React.createElement("div", { className: "ws-flags" }, current.flags.map((flag) => /* @__PURE__ */ React.createElement("span", { key: flag, className: "ws-flag" }, flag)))), /* @__PURE__ */ React.createElement("div", { className: "ws-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u5176\u4F59\u5B57\u6BB5"), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, Object.entries(current.raw).filter(([key]) => !["type", "start_s", "end_s", "duration_s", "duration_class", "cause", "candidate_id", "quality_flags", "review_flags"].includes(key)).filter(([, value]) => value !== "").slice(0, 14).map(([key, value]) => /* @__PURE__ */ React.createElement("div", { key }, /* @__PURE__ */ React.createElement("dt", null, key), /* @__PURE__ */ React.createElement("dd", null, value)))))), /* @__PURE__ */ React.createElement("p", { className: "ws-foot" }, "\u68C0\u6D4B\u4E0E\u7ED3\u8BBA\u6765\u81EA Detector V31\uFF1B\u672C\u5DE5\u5177\u53EA\u8D1F\u8D23\u753B\u56FE\u4E0E\u53E0\u52A0\u6807\u8BB0\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E\u3002")))
+        )))), /* @__PURE__ */ React.createElement("aside", { className: "ws-panel", "aria-label": "\u4E8B\u4EF6\u8BE6\u60C5" }, !current && /* @__PURE__ */ React.createElement("div", { className: "ws-panel-empty" }, /* @__PURE__ */ React.createElement("b", null, "\u672A\u9009\u62E9\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", null, "\u70B9\u753B\u5E03\u4E0A\u7684\u8272\u5757\u6216\u4E0B\u65B9\u5217\u8868\u91CC\u7684\u4EFB\u610F\u4E00\u6761\uFF0C\u56FE\u4F1A\u8DF3\u5230\u8BE5\u6BB5\u5E76\u663E\u793A\u5B57\u6BB5\u3002")), current && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "ws-panel-head" }, /* @__PURE__ */ React.createElement("h2", null, current.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : current.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : current.type), /* @__PURE__ */ React.createElement("p", null, current.raw.candidate_id ?? "\u2014")), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u8D77\u70B9"), /* @__PURE__ */ React.createElement("dd", null, current.start.toFixed(2), " s \xB7 ", clock(current.start))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u7EC8\u70B9"), /* @__PURE__ */ React.createElement("dd", null, current.end.toFixed(2), " s \xB7 ", clock(current.end))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F"), /* @__PURE__ */ React.createElement("dd", null, current.duration.toFixed(1), " s")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F\u5206\u7C7B"), /* @__PURE__ */ React.createElement("dd", null, CLASS_LABEL[current.durationClass] ?? current.durationClass ?? "\u2014")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u5F52\u56E0"), /* @__PURE__ */ React.createElement("dd", null, current.cause === "device_associated" ? "device_associated\uFF08\u4F34\u968F\u8BBE\u5907\u53D8\u5316\uFF09" : current.cause || "\u2014"))), current.flags.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "ws-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u53EF\u6838\u67E5\u6807\u8BB0"), /* @__PURE__ */ React.createElement("div", { className: "ws-flags" }, current.flags.map((flag) => /* @__PURE__ */ React.createElement("span", { key: flag, className: "ws-flag" }, flag)))), /* @__PURE__ */ React.createElement("div", { className: "ws-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u5176\u4F59\u5B57\u6BB5"), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, Object.entries(current.raw).filter(([key]) => !["type", "start_s", "end_s", "duration_s", "duration_class", "cause", "candidate_id", "quality_flags", "review_flags"].includes(key)).filter(([, value]) => value !== "").slice(0, 14).map(([key, value]) => /* @__PURE__ */ React.createElement("div", { key }, /* @__PURE__ */ React.createElement("dt", null, key), /* @__PURE__ */ React.createElement("dd", null, value)))))), /* @__PURE__ */ React.createElement("p", { className: "ws-foot" }, "\u68C0\u6D4B\u4E0E\u7ED3\u8BBA\u6765\u81EA Detector V31\uFF1B\u672C\u5DE5\u5177\u53EA\u8D1F\u8D23\u753B\u56FE\u4E0E\u53E0\u52A0\u6807\u8BB0\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E\u3002")))
       );
     }
 
