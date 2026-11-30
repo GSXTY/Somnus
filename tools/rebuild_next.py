@@ -50,7 +50,7 @@ def deploy_frontend(deployed, source, stamp):
 
 def bundled_plugins():
     """Source-built plugins that ship inside the installer, in a stable order."""
-    candidates = [ROOT / 'plugins-ui/somnus-home']
+    candidates = [ROOT / 'plugins-ui/somnus-home', ROOT / 'plugins-ui/somnus-documents']
     tools = ROOT / 'plugins-ui/tools'
     if tools.is_dir():
         candidates.extend(sorted((path for path in tools.iterdir() if path.is_dir()), key=lambda path: path.name))
@@ -105,6 +105,7 @@ def inspect():
     for relative in ('app/Somnus.exe', 'app/resources/app.asar', 'electron/runtime/resources.cjs',
                      'electron/bundled-plugins.cjs', 'desktop/dsh_next/stage-next.mjs', 'launcher.py',
                      'plugins-ui/somnus-home/package.json', 'plugins-ui/somnus-home/dist/client.js',
+                     'plugins-ui/somnus-documents/package.json', 'plugins-ui/somnus-documents/dist/client.js',
                      'plugins-ui/tools/sql-query/package.json', 'plugins-ui/tools/sql-query/dist/client.js',
                      'plugins-ui/tools/deep-analysis/package.json', 'plugins-ui/tools/deep-analysis/dist/client.js',
                      'plugins-ui/tools/waveform/package.json', 'plugins-ui/tools/waveform/dist/client.js'):
