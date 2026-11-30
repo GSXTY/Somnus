@@ -41,6 +41,7 @@ export function WaveformStudio() {
   const [notice, setNotice] = useState('')
   const [dragging, setDragging] = useState(false)
   const [hover, setHover] = useState<{ ratio: number; time: number }>()
+  const [fullscreen, setFullscreen] = useState(false)
   const [plotWidth, setPlotWidth] = useState(1000)
   const canvasRef = useRef<HTMLDivElement>(null)
 
@@ -190,7 +191,7 @@ export function WaveformStudio() {
     return counts
   }, [marks])
 
-  return <div className="waveform-studio"
+  return <div className="waveform-studio" data-full={fullscreen ? 'true' : undefined}
     onDragOver={event => { event.preventDefault(); setDragging(true) }}
     onDragLeave={() => setDragging(false)}
     data-dragging={dragging ? 'true' : undefined}
@@ -233,6 +234,9 @@ export function WaveformStudio() {
           <button type="button" className="ws-btn small" disabled={!dataset}
             onClick={() => pan((viewport.to - viewport.from) * 0.3)}>→</button>
           <span className="ws-span">{clock(viewport.from)} – {clock(viewport.to)}（{(viewport.to - viewport.from).toFixed(1)} s）</span>
+          <button type="button" className="ws-btn small" onClick={() => setFullscreen(value => !value)}>
+            {fullscreen ? '退出全屏' : '全屏看图'}
+          </button>
           {markSource && <span className="ws-badge">事件源：{markSource}（{marks.length}）</span>}
         </div>
 
@@ -290,7 +294,7 @@ export function WaveformStudio() {
                 fill="currentColor" opacity=".55">
                 {Math.abs(tick.value) >= 100 ? tick.value.toFixed(0) : tick.value.toFixed(1)}
               </text>)}
-              <g stroke={track.color} strokeWidth="1.1" vectorEffect="non-scaling-stroke">
+              <g stroke={track.color} strokeWidth="1.4" vectorEffect="non-scaling-stroke" shapeRendering="crispEdges">
                 {track.path
                   ? <path d={track.path} fill="none" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
                   : track.bars.map(bar => <line key={bar.x} x1={bar.x} x2={bar.x} y1={bar.top} y2={bar.bottom} />)}

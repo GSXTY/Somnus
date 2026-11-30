@@ -238,6 +238,7 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = (0, import_react.useState)("");
       const [dragging, setDragging] = (0, import_react.useState)(false);
       const [hover, setHover] = (0, import_react.useState)();
+      const [fullscreen, setFullscreen] = (0, import_react.useState)(false);
       const [plotWidth, setPlotWidth] = (0, import_react.useState)(1e3);
       const canvasRef = (0, import_react.useRef)(null);
       const csvRef = (0, import_react.useRef)(null);
@@ -413,6 +414,7 @@ window.__ModuleLoader__.load({
         "div",
         {
           className: "waveform-studio",
+          "data-full": fullscreen ? "true" : void 0,
           onDragOver: (event) => {
             event.preventDefault();
             setDragging(true);
@@ -493,7 +495,7 @@ window.__ModuleLoader__.load({
             onClick: () => pan((viewport.to - viewport.from) * 0.3)
           },
           "\u2192"
-        ), /* @__PURE__ */ React.createElement("span", { className: "ws-span" }, clock(viewport.from), " \u2013 ", clock(viewport.to), "\uFF08", (viewport.to - viewport.from).toFixed(1), " s\uFF09"), markSource && /* @__PURE__ */ React.createElement("span", { className: "ws-badge" }, "\u4E8B\u4EF6\u6E90\uFF1A", markSource, "\uFF08", marks.length, "\uFF09")), dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-channels" }, dataset.tracks.map((track, index) => {
+        ), /* @__PURE__ */ React.createElement("span", { className: "ws-span" }, clock(viewport.from), " \u2013 ", clock(viewport.to), "\uFF08", (viewport.to - viewport.from).toFixed(1), " s\uFF09"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", onClick: () => setFullscreen((value) => !value) }, fullscreen ? "\u9000\u51FA\u5168\u5C4F" : "\u5168\u5C4F\u770B\u56FE"), markSource && /* @__PURE__ */ React.createElement("span", { className: "ws-badge" }, "\u4E8B\u4EF6\u6E90\uFF1A", markSource, "\uFF08", marks.length, "\uFF09")), dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-channels" }, dataset.tracks.map((track, index) => {
           const off = hidden.includes(track.name);
           return /* @__PURE__ */ React.createElement(
             "button",
@@ -568,7 +570,7 @@ window.__ModuleLoader__.load({
               opacity: ".55"
             },
             Math.abs(tick.value) >= 100 ? tick.value.toFixed(0) : tick.value.toFixed(1)
-          )), /* @__PURE__ */ React.createElement("g", { stroke: track.color, strokeWidth: "1.1", vectorEffect: "non-scaling-stroke" }, track.path ? /* @__PURE__ */ React.createElement("path", { d: track.path, fill: "none", strokeWidth: "1.8", strokeLinejoin: "round", strokeLinecap: "round" }) : track.bars.map((bar) => /* @__PURE__ */ React.createElement("line", { key: bar.x, x1: bar.x, x2: bar.x, y1: bar.top, y2: bar.bottom }))), /* @__PURE__ */ React.createElement(
+          )), /* @__PURE__ */ React.createElement("g", { stroke: track.color, strokeWidth: "1.4", vectorEffect: "non-scaling-stroke", shapeRendering: "crispEdges" }, track.path ? /* @__PURE__ */ React.createElement("path", { d: track.path, fill: "none", strokeWidth: "1.8", strokeLinejoin: "round", strokeLinecap: "round" }) : track.bars.map((bar) => /* @__PURE__ */ React.createElement("line", { key: bar.x, x1: bar.x, x2: bar.x, y1: bar.top, y2: bar.bottom }))), /* @__PURE__ */ React.createElement(
             "text",
             {
               x: plotRight - 4,
@@ -1082,6 +1084,11 @@ window.__ModuleLoader__.load({
     .waveform-studio .ws-channel:hover { border-color: var(--ws-accent); }
     .waveform-studio .ws-canvas { padding: 8px 10px 0; }
     .waveform-studio .ws-canvas svg { display: block; }
+
+
+    /* \u5168\u5C4F\u770B\u56FE\uFF1A\u9690\u85CF\u53F3\u4FA7\u4E8B\u4EF6\u9762\u677F\u4E0E\u901A\u9053\u884C\uFF0C\u628A\u5BBD\u5EA6\u5168\u7ED9\u6CE2\u5F62 */
+    .waveform-studio[data-full='true'] .ws-panel { display: none; }
+    .waveform-studio[data-full='true'] .ws-body { grid-template-columns: minmax(0, 1fr); }
     `;
 
     // src/entry.tsx

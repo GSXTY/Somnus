@@ -428,3 +428,8 @@
 .waveform-studio .ws-channel:hover { border-color: var(--ws-accent); }
 .waveform-studio .ws-canvas { padding: 8px 10px 0; }
 .waveform-studio .ws-canvas svg { display: block; }
+
+
+/* 全屏看图：隐藏右侧事件面板与通道行，把宽度全给波形 */
+.waveform-studio[data-full='true'] .ws-panel { display: none; }
+.waveform-studio[data-full='true'] .ws-body { grid-template-columns: minmax(0, 1fr); }
