@@ -56,7 +56,7 @@ export const inject = ['slots']
  * patient_flow_v4 不再作为日常检测入口。文件与面板注册保留，需要临时对照时把这里
  * 改成 true 重新构建即可。
  */
-const SHOW_LEGACY_CARD = false
+const SHOW_LEGACY_CARD = true
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => injectStyles(), 'somnus-tool-waveform: styles')

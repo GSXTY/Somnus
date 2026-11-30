@@ -37,7 +37,9 @@ export function WaveCanvas({
   const stackRef = useRef<HTMLDivElement>(null)
   const canvasRefs = useRef<Map<string, HTMLCanvasElement>>(new Map())
   const overlayRef = useRef<HTMLCanvasElement>(null)
-  const dragRef = useRef<{ x: number; from: number; to: number }>()
+  const dragRef = useRef<{ x: number; from: number; to: number; moved: number }>()
+  const [dragPx, setDragPx] = useState(0)
+  const wheelRef = useRef<number>()
   const sizeRef = useRef({ width: 0, height: 0 })
   const [measuredWidth, setMeasuredWidth] = useState(0)
 
@@ -73,31 +75,29 @@ export function WaveCanvas({
     })
   }, [dataset, tracks, viewport, measuredWidth])
 
-  const draw = useCallback(() => {
-    const width = sizeRef.current.width
+  /** 只画通道轨迹（数据/视口变化时才调用）。 */
+  const drawTracks = useCallback(() => {
+    const width = measuredWidth
     if (!width) return
     const dpr = Math.min(window.devicePixelRatio || 1, 3)
-    const span = viewport.to - viewport.from || 1
-
     tracks.forEach((track, index) => {
       const canvas = canvasRefs.current.get(track.name)
       if (!canvas) return
-      const cssHeight = TRACK_HEIGHT
       const pixelWidth = Math.round(width * dpr)
-      const pixelHeight = Math.round(cssHeight * dpr)
+      const pixelHeight = Math.round(TRACK_HEIGHT * dpr)
       if (canvas.width !== pixelWidth) canvas.width = pixelWidth
       if (canvas.height !== pixelHeight) canvas.height = pixelHeight
       const ctx = canvas.getContext('2d')
       if (!ctx) return
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.clearRect(0, 0, width, cssHeight)
+      ctx.clearRect(0, 0, width, TRACK_HEIGHT)
 
       const data = columns[index]
+      if (!data) return
       const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT)
-      const plotHeight = cssHeight - PAD_TOP - PAD_BOTTOM
+      const plotHeight = TRACK_HEIGHT - PAD_TOP - PAD_BOTTOM
       const scale = (value: number) => PAD_TOP + plotHeight - ((value - data.min) / (data.max - data.min)) * plotHeight
 
-      // 网格 + 纵轴刻度
       ctx.strokeStyle = 'rgba(110,133,120,.16)'
       ctx.lineWidth = 1
       ctx.fillStyle = '#8fa89a'
@@ -114,7 +114,6 @@ export function WaveCanvas({
         ctx.fillText(Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(1), PAD_LEFT - 6, y)
       }
 
-      // 逐像素列：画该列的最小/最大竖条
       ctx.fillStyle = track.color
       const ordered = [...data.perColumn.entries()].sort((a, b) => a[0] - b[0])
       for (const [column, range] of ordered) {
@@ -122,8 +121,6 @@ export function WaveCanvas({
         const bottom = scale(range.min)
         ctx.fillRect(PAD_LEFT + column, top, 1, Math.max(1, bottom - top))
       }
-
-      // 再沿每列中点连一条线：某列没有采样时也不会出现缺口。
       if (ordered.length > 1) {
         ctx.beginPath()
         let started = false
@@ -139,73 +136,74 @@ export function WaveCanvas({
         ctx.stroke()
       }
 
-      // 通道名
       ctx.fillStyle = track.color
       ctx.textAlign = 'right'
       ctx.textBaseline = 'top'
       ctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif'
       ctx.fillText(track.name, width - PAD_RIGHT - 2, PAD_TOP + 2)
     })
+  }, [columns, measuredWidth, tracks])
 
-    // 叠加层：事件 + 光标 + 时间轴
+  /** 只画叠加层（事件框、光标、时间轴）——鼠标移动时仅执行这一层。 */
+  const drawOverlay = useCallback(() => {
+    const width = measuredWidth
     const overlay = overlayRef.current
-    if (overlay) {
-      const pixelWidth = Math.round(width * dpr)
-      const pixelHeight = Math.round(totalHeight * dpr)
-      if (overlay.width !== pixelWidth) overlay.width = pixelWidth
-      if (overlay.height !== pixelHeight) overlay.height = pixelHeight
-      const ctx = overlay.getContext('2d')
-      if (ctx) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        ctx.clearRect(0, 0, width, totalHeight)
-        const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT)
-        const x = (seconds: number) => PAD_LEFT + ((seconds - viewport.from) / span) * plotWidth
-        const chartBottom = totalHeight - AXIS_HEIGHT
+    if (!width || !overlay) return
+    const dpr = Math.min(window.devicePixelRatio || 1, 3)
+    const pixelWidth = Math.round(width * dpr)
+    const pixelHeight = Math.round(totalHeight * dpr)
+    if (overlay.width !== pixelWidth) overlay.width = pixelWidth
+    if (overlay.height !== pixelHeight) overlay.height = pixelHeight
+    const ctx = overlay.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, width, totalHeight)
 
-        marks.forEach((mark, index) => {
-          if (mark.end < viewport.from || mark.start > viewport.to) return
-          const left = Math.max(PAD_LEFT, x(mark.start))
-          const right = Math.min(width - PAD_RIGHT, x(mark.end))
-          const active = index === selected
-          const device = mark.cause === 'device_associated'
-          ctx.fillStyle = device ? 'rgba(183,121,31,' + (active ? 0.16 : 0.07) + ')'
-            : 'rgba(47,125,107,' + (active ? 0.16 : 0.07) + ')'
-          ctx.fillRect(left, 0, Math.max(2, right - left), chartBottom)
-          ctx.strokeStyle = device ? '#b7791f' : '#2f7d6b'
-          ctx.lineWidth = active ? 1.8 : 1
-          ctx.setLineDash(mark.durationClass === 'truncated' ? [3, 3] : mark.durationClass === 'short' ? [6, 4] : [])
-          ctx.strokeRect(left + 0.5, 0.5, Math.max(2, right - left) - 1, chartBottom - 1)
-          ctx.setLineDash([])
-        })
+    const span = viewport.to - viewport.from || 1
+    const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT)
+    const x = (seconds: number) => PAD_LEFT + ((seconds - viewport.from) / span) * plotWidth
+    const chartBottom = totalHeight - AXIS_HEIGHT
 
-        if (hoverRatio !== undefined) {
-          const px = Math.round(PAD_LEFT + plotWidth * hoverRatio) + 0.5
-          ctx.strokeStyle = 'rgba(110,133,120,.5)'
-          ctx.lineWidth = 1
-          ctx.beginPath()
-          ctx.moveTo(px, 0)
-          ctx.lineTo(px, chartBottom)
-          ctx.stroke()
-          const time = viewport.from + span * hoverRatio
-          ctx.fillStyle = '#4f6a61'
-          ctx.font = '10.5px Consolas, monospace'
-          ctx.textAlign = 'left'
-          ctx.textBaseline = 'top'
-          ctx.fillText(clock(time), Math.min(width - 70, px + 5), 2)
-        }
+    marks.forEach((mark, index) => {
+      if (mark.end < viewport.from || mark.start > viewport.to) return
+      const left = Math.max(PAD_LEFT, x(mark.start))
+      const right = Math.min(width - PAD_RIGHT, x(mark.end))
+      const active = index === selected
+      const device = mark.cause === 'device_associated'
+      ctx.fillStyle = device ? `rgba(183,121,31,${active ? 0.16 : 0.07})` : `rgba(47,125,107,${active ? 0.16 : 0.07})`
+      ctx.fillRect(left, 0, Math.max(2, right - left), chartBottom)
+      ctx.strokeStyle = device ? '#b7791f' : '#2f7d6b'
+      ctx.lineWidth = active ? 1.8 : 1
+      ctx.setLineDash(mark.durationClass === 'truncated' ? [3, 3] : mark.durationClass === 'short' ? [6, 4] : [])
+      ctx.strokeRect(left + 0.5, 0.5, Math.max(2, right - left) - 1, chartBottom - 1)
+      ctx.setLineDash([])
+    })
 
-        // 时间轴
-        ctx.fillStyle = '#8fa89a'
-        ctx.font = '10px Consolas, monospace'
-        ctx.textBaseline = 'alphabetic'
-        for (const part of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
-          const px = PAD_LEFT + plotWidth * part
-          ctx.textAlign = part === 0 ? 'left' : part === 1 ? 'right' : 'center'
-          ctx.fillText(clock(viewport.from + span * part), px, totalHeight - 8)
-        }
-      }
+    if (hoverRatio !== undefined) {
+      const px = Math.round(PAD_LEFT + plotWidth * hoverRatio) + 0.5
+      ctx.strokeStyle = 'rgba(110,133,120,.5)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(px, 0)
+      ctx.lineTo(px, chartBottom)
+      ctx.stroke()
+      const time = viewport.from + span * hoverRatio
+      ctx.fillStyle = '#4f6a61'
+      ctx.font = '10.5px Consolas, monospace'
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'top'
+      ctx.fillText(clock(time), Math.min(width - 70, px + 5), 2)
     }
-  }, [clock, columns, hoverRatio, marks, selected, totalHeight, tracks, viewport])
+
+    ctx.fillStyle = '#8fa89a'
+    ctx.font = '10px Consolas, monospace'
+    ctx.textBaseline = 'alphabetic'
+    for (const part of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
+      const px = PAD_LEFT + plotWidth * part
+      ctx.textAlign = part === 0 ? 'left' : part === 1 ? 'right' : 'center'
+      ctx.fillText(clock(viewport.from + span * part), px, totalHeight - 8)
+    }
+  }, [clock, hoverRatio, marks, selected, totalHeight, viewport, measuredWidth])
 
   // 尺寸变化后重绘
   useEffect(() => {
@@ -214,15 +212,16 @@ export function WaveCanvas({
     const measure = () => {
       sizeRef.current = { width: stack.clientWidth, height: stack.clientHeight }
       setMeasuredWidth(stack.clientWidth)
-      draw()
+      drawTracks()
+      drawOverlay()
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(stack)
     return () => observer.disconnect()
-  }, [draw])
+  }, [drawTracks, drawOverlay])
 
-  useEffect(() => { draw() }, [draw])
+  useEffect(() => { drawTracks(); drawOverlay() }, [drawTracks, drawOverlay])
 
   const ratioAt = (clientX: number) => {
     const stack = stackRef.current
@@ -241,30 +240,45 @@ export function WaveCanvas({
   return <div className="wc-stack" ref={stackRef} style={{ height: totalHeight }}
     onWheel={event => {
       event.preventDefault()
-      onZoom(event.deltaY > 0 ? 1.25 : 0.8, viewport.from + (viewport.to - viewport.from) * ratioAt(event.clientX))
+      const factor = event.deltaY > 0 ? 1.25 : 0.8
+      const anchor = viewport.from + (viewport.to - viewport.from) * ratioAt(event.clientX)
+      // 合并连续滚轮事件：停止滚动 70ms 后才重算并重绘
+      if (wheelRef.current) window.clearTimeout(wheelRef.current)
+      wheelRef.current = window.setTimeout(() => onZoom(factor, anchor), 70)
     }}
     onPointerDown={event => {
-      dragRef.current = { x: event.clientX, from: viewport.from, to: viewport.to }
+      dragRef.current = { x: event.clientX, from: viewport.from, to: viewport.to, moved: 0 }
+      setDragPx(0)
       event.currentTarget.setPointerCapture(event.pointerId)
     }}
     onPointerUp={event => {
+      const drag = dragRef.current
       dragRef.current = undefined
+      setDragPx(0)
       event.currentTarget.releasePointerCapture(event.pointerId)
-      if (event.type === 'pointerup') markAt(ratioAt(event.clientX))
+      if (!drag) return
+      const rect = stackRef.current?.getBoundingClientRect()
+      const plotWidth = Math.max(1, (rect?.width ?? 1) - PAD_LEFT - PAD_RIGHT)
+      if (Math.abs(drag.moved) > 3) {
+        // 拖动结束才提交：按像素位移换算成秒
+        const perPixel = (drag.to - drag.from) / plotWidth
+        onPan(-drag.moved * perPixel)
+        return
+      }
+      markAt(ratioAt(event.clientX))
     }}
     onPointerMove={event => {
       const ratio = ratioAt(event.clientX)
       if (dragRef.current) {
-        const rect = stackRef.current?.getBoundingClientRect()
-        const plotWidth = Math.max(1, (rect?.width ?? 1) - PAD_LEFT - PAD_RIGHT)
-        const perPixel = (dragRef.current.to - dragRef.current.from) / plotWidth
-        onPan((dragRef.current.x - event.clientX) * perPixel)
+        const moved = event.clientX - dragRef.current.x
+        dragRef.current.moved = moved
+        setDragPx(moved)
         return
       }
       onHover(ratio)
     }}
     onPointerLeave={() => { dragRef.current = undefined; onHover(undefined) }}>
-    <div className="wc-tracks">
+    <div className="wc-tracks" style={dragPx ? { transform: `translateX(${dragPx}px)` } : undefined}>
       {tracks.map(track => <canvas key={track.name} className="wc-track"
         style={{ height: TRACK_HEIGHT, marginBottom: TRACK_GAP }}
         ref={node => {
@@ -272,7 +286,7 @@ export function WaveCanvas({
           else canvasRefs.current.delete(track.name)
         }} />)}
     </div>
-    <canvas className="wc-overlay" ref={overlayRef} />
+    <canvas className="wc-overlay" ref={overlayRef} style={dragPx ? { transform: `translateX(${dragPx}px)` } : undefined} />
   </div>
 }
 

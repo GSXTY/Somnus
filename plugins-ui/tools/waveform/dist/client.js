@@ -3416,7 +3416,7 @@ window.__ModuleLoader__.load({
       return /* @__PURE__ */ React.createElement("div", { className: "somnus-native-tools" }, /* @__PURE__ */ React.createElement(NativeWaveform, { active: true }));
     }
     var inject = ["slots"];
-    var SHOW_LEGACY_CARD = false;
+    var SHOW_LEGACY_CARD = true;
     function apply(ctx) {
       ctx.effect(() => injectStyles(), "somnus-tool-waveform: styles");
       ctx.slots.inject("main", () => ctx.slots.register({

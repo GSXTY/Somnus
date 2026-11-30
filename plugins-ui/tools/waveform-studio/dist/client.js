@@ -242,6 +242,8 @@ window.__ModuleLoader__.load({
       const canvasRefs = (0, import_react.useRef)(/* @__PURE__ */ new Map());
       const overlayRef = (0, import_react.useRef)(null);
       const dragRef = (0, import_react.useRef)();
+      const [dragPx, setDragPx] = (0, import_react.useState)(0);
+      const wheelRef = (0, import_react.useRef)();
       const sizeRef = (0, import_react.useRef)({ width: 0, height: 0 });
       const [measuredWidth, setMeasuredWidth] = (0, import_react.useState)(0);
       const totalHeight = tracks.length * (TRACK_HEIGHT + TRACK_GAP) - TRACK_GAP + AXIS_HEIGHT;
@@ -279,26 +281,25 @@ window.__ModuleLoader__.load({
           return { track, perColumn, min: min - pad, max: max + pad };
         });
       }, [dataset, tracks, viewport, measuredWidth]);
-      const draw = (0, import_react.useCallback)(() => {
-        const width = sizeRef.current.width;
+      const drawTracks = (0, import_react.useCallback)(() => {
+        const width = measuredWidth;
         if (!width) return;
         const dpr = Math.min(window.devicePixelRatio || 1, 3);
-        const span = viewport.to - viewport.from || 1;
         tracks.forEach((track, index) => {
           const canvas = canvasRefs.current.get(track.name);
           if (!canvas) return;
-          const cssHeight = TRACK_HEIGHT;
           const pixelWidth = Math.round(width * dpr);
-          const pixelHeight = Math.round(cssHeight * dpr);
+          const pixelHeight = Math.round(TRACK_HEIGHT * dpr);
           if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
           if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
           const ctx = canvas.getContext("2d");
           if (!ctx) return;
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.clearRect(0, 0, width, cssHeight);
+          ctx.clearRect(0, 0, width, TRACK_HEIGHT);
           const data = columns[index];
+          if (!data) return;
           const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
-          const plotHeight = cssHeight - PAD_TOP - PAD_BOTTOM;
+          const plotHeight = TRACK_HEIGHT - PAD_TOP - PAD_BOTTOM;
           const scale = (value) => PAD_TOP + plotHeight - (value - data.min) / (data.max - data.min) * plotHeight;
           ctx.strokeStyle = "rgba(110,133,120,.16)";
           ctx.lineWidth = 1;
@@ -345,75 +346,80 @@ window.__ModuleLoader__.load({
           ctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
           ctx.fillText(track.name, width - PAD_RIGHT - 2, PAD_TOP + 2);
         });
+      }, [columns, measuredWidth, tracks]);
+      const drawOverlay = (0, import_react.useCallback)(() => {
+        const width = measuredWidth;
         const overlay = overlayRef.current;
-        if (overlay) {
-          const pixelWidth = Math.round(width * dpr);
-          const pixelHeight = Math.round(totalHeight * dpr);
-          if (overlay.width !== pixelWidth) overlay.width = pixelWidth;
-          if (overlay.height !== pixelHeight) overlay.height = pixelHeight;
-          const ctx = overlay.getContext("2d");
-          if (ctx) {
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            ctx.clearRect(0, 0, width, totalHeight);
-            const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
-            const x = (seconds) => PAD_LEFT + (seconds - viewport.from) / span * plotWidth;
-            const chartBottom = totalHeight - AXIS_HEIGHT;
-            marks.forEach((mark, index) => {
-              if (mark.end < viewport.from || mark.start > viewport.to) return;
-              const left = Math.max(PAD_LEFT, x(mark.start));
-              const right = Math.min(width - PAD_RIGHT, x(mark.end));
-              const active = index === selected;
-              const device = mark.cause === "device_associated";
-              ctx.fillStyle = device ? "rgba(183,121,31," + (active ? 0.16 : 0.07) + ")" : "rgba(47,125,107," + (active ? 0.16 : 0.07) + ")";
-              ctx.fillRect(left, 0, Math.max(2, right - left), chartBottom);
-              ctx.strokeStyle = device ? "#b7791f" : "#2f7d6b";
-              ctx.lineWidth = active ? 1.8 : 1;
-              ctx.setLineDash(mark.durationClass === "truncated" ? [3, 3] : mark.durationClass === "short" ? [6, 4] : []);
-              ctx.strokeRect(left + 0.5, 0.5, Math.max(2, right - left) - 1, chartBottom - 1);
-              ctx.setLineDash([]);
-            });
-            if (hoverRatio !== void 0) {
-              const px = Math.round(PAD_LEFT + plotWidth * hoverRatio) + 0.5;
-              ctx.strokeStyle = "rgba(110,133,120,.5)";
-              ctx.lineWidth = 1;
-              ctx.beginPath();
-              ctx.moveTo(px, 0);
-              ctx.lineTo(px, chartBottom);
-              ctx.stroke();
-              const time = viewport.from + span * hoverRatio;
-              ctx.fillStyle = "#4f6a61";
-              ctx.font = "10.5px Consolas, monospace";
-              ctx.textAlign = "left";
-              ctx.textBaseline = "top";
-              ctx.fillText(clock(time), Math.min(width - 70, px + 5), 2);
-            }
-            ctx.fillStyle = "#8fa89a";
-            ctx.font = "10px Consolas, monospace";
-            ctx.textBaseline = "alphabetic";
-            for (const part of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
-              const px = PAD_LEFT + plotWidth * part;
-              ctx.textAlign = part === 0 ? "left" : part === 1 ? "right" : "center";
-              ctx.fillText(clock(viewport.from + span * part), px, totalHeight - 8);
-            }
-          }
+        if (!width || !overlay) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const pixelWidth = Math.round(width * dpr);
+        const pixelHeight = Math.round(totalHeight * dpr);
+        if (overlay.width !== pixelWidth) overlay.width = pixelWidth;
+        if (overlay.height !== pixelHeight) overlay.height = pixelHeight;
+        const ctx = overlay.getContext("2d");
+        if (!ctx) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, totalHeight);
+        const span = viewport.to - viewport.from || 1;
+        const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
+        const x = (seconds) => PAD_LEFT + (seconds - viewport.from) / span * plotWidth;
+        const chartBottom = totalHeight - AXIS_HEIGHT;
+        marks.forEach((mark, index) => {
+          if (mark.end < viewport.from || mark.start > viewport.to) return;
+          const left = Math.max(PAD_LEFT, x(mark.start));
+          const right = Math.min(width - PAD_RIGHT, x(mark.end));
+          const active = index === selected;
+          const device = mark.cause === "device_associated";
+          ctx.fillStyle = device ? `rgba(183,121,31,${active ? 0.16 : 0.07})` : `rgba(47,125,107,${active ? 0.16 : 0.07})`;
+          ctx.fillRect(left, 0, Math.max(2, right - left), chartBottom);
+          ctx.strokeStyle = device ? "#b7791f" : "#2f7d6b";
+          ctx.lineWidth = active ? 1.8 : 1;
+          ctx.setLineDash(mark.durationClass === "truncated" ? [3, 3] : mark.durationClass === "short" ? [6, 4] : []);
+          ctx.strokeRect(left + 0.5, 0.5, Math.max(2, right - left) - 1, chartBottom - 1);
+          ctx.setLineDash([]);
+        });
+        if (hoverRatio !== void 0) {
+          const px = Math.round(PAD_LEFT + plotWidth * hoverRatio) + 0.5;
+          ctx.strokeStyle = "rgba(110,133,120,.5)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(px, 0);
+          ctx.lineTo(px, chartBottom);
+          ctx.stroke();
+          const time = viewport.from + span * hoverRatio;
+          ctx.fillStyle = "#4f6a61";
+          ctx.font = "10.5px Consolas, monospace";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "top";
+          ctx.fillText(clock(time), Math.min(width - 70, px + 5), 2);
         }
-      }, [clock, columns, hoverRatio, marks, selected, totalHeight, tracks, viewport]);
+        ctx.fillStyle = "#8fa89a";
+        ctx.font = "10px Consolas, monospace";
+        ctx.textBaseline = "alphabetic";
+        for (const part of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
+          const px = PAD_LEFT + plotWidth * part;
+          ctx.textAlign = part === 0 ? "left" : part === 1 ? "right" : "center";
+          ctx.fillText(clock(viewport.from + span * part), px, totalHeight - 8);
+        }
+      }, [clock, hoverRatio, marks, selected, totalHeight, viewport, measuredWidth]);
       (0, import_react.useEffect)(() => {
         const stack = stackRef.current;
         if (!stack) return;
         const measure = () => {
           sizeRef.current = { width: stack.clientWidth, height: stack.clientHeight };
           setMeasuredWidth(stack.clientWidth);
-          draw();
+          drawTracks();
+          drawOverlay();
         };
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(stack);
         return () => observer.disconnect();
-      }, [draw]);
+      }, [drawTracks, drawOverlay]);
       (0, import_react.useEffect)(() => {
-        draw();
-      }, [draw]);
+        drawTracks();
+        drawOverlay();
+      }, [drawTracks, drawOverlay]);
       const ratioAt = (clientX) => {
         const stack = stackRef.current;
         if (!stack) return 0;
@@ -434,24 +440,37 @@ window.__ModuleLoader__.load({
           style: { height: totalHeight },
           onWheel: (event) => {
             event.preventDefault();
-            onZoom(event.deltaY > 0 ? 1.25 : 0.8, viewport.from + (viewport.to - viewport.from) * ratioAt(event.clientX));
+            const factor = event.deltaY > 0 ? 1.25 : 0.8;
+            const anchor = viewport.from + (viewport.to - viewport.from) * ratioAt(event.clientX);
+            if (wheelRef.current) window.clearTimeout(wheelRef.current);
+            wheelRef.current = window.setTimeout(() => onZoom(factor, anchor), 70);
           },
           onPointerDown: (event) => {
-            dragRef.current = { x: event.clientX, from: viewport.from, to: viewport.to };
+            dragRef.current = { x: event.clientX, from: viewport.from, to: viewport.to, moved: 0 };
+            setDragPx(0);
             event.currentTarget.setPointerCapture(event.pointerId);
           },
           onPointerUp: (event) => {
+            const drag = dragRef.current;
             dragRef.current = void 0;
+            setDragPx(0);
             event.currentTarget.releasePointerCapture(event.pointerId);
-            if (event.type === "pointerup") markAt(ratioAt(event.clientX));
+            if (!drag) return;
+            const rect = stackRef.current?.getBoundingClientRect();
+            const plotWidth = Math.max(1, (rect?.width ?? 1) - PAD_LEFT - PAD_RIGHT);
+            if (Math.abs(drag.moved) > 3) {
+              const perPixel = (drag.to - drag.from) / plotWidth;
+              onPan(-drag.moved * perPixel);
+              return;
+            }
+            markAt(ratioAt(event.clientX));
           },
           onPointerMove: (event) => {
             const ratio = ratioAt(event.clientX);
             if (dragRef.current) {
-              const rect = stackRef.current?.getBoundingClientRect();
-              const plotWidth = Math.max(1, (rect?.width ?? 1) - PAD_LEFT - PAD_RIGHT);
-              const perPixel = (dragRef.current.to - dragRef.current.from) / plotWidth;
-              onPan((dragRef.current.x - event.clientX) * perPixel);
+              const moved = event.clientX - dragRef.current.x;
+              dragRef.current.moved = moved;
+              setDragPx(moved);
               return;
             }
             onHover(ratio);
@@ -461,7 +480,7 @@ window.__ModuleLoader__.load({
             onHover(void 0);
           }
         },
-        /* @__PURE__ */ React.createElement("div", { className: "wc-tracks" }, tracks.map((track) => /* @__PURE__ */ React.createElement(
+        /* @__PURE__ */ React.createElement("div", { className: "wc-tracks", style: dragPx ? { transform: `translateX(${dragPx}px)` } : void 0 }, tracks.map((track) => /* @__PURE__ */ React.createElement(
           "canvas",
           {
             key: track.name,
@@ -473,7 +492,7 @@ window.__ModuleLoader__.load({
             }
           }
         ))),
-        /* @__PURE__ */ React.createElement("canvas", { className: "wc-overlay", ref: overlayRef })
+        /* @__PURE__ */ React.createElement("canvas", { className: "wc-overlay", ref: overlayRef, style: dragPx ? { transform: `translateX(${dragPx}px)` } : void 0 })
       );
     }
     function OverviewStrip({ dataset, viewport, onSeek }) {
