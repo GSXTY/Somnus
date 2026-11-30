@@ -181,7 +181,14 @@ export function WaveformStudio() {
       const result = await call<DetectResult>('/api/detect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file_id: meta.file_id, start: 0, end: meta.duration ?? 0, min_duration: 10 }),
+        // profile 必传：后端在写入扫描记录时要读 result['settings']['profile']。
+        body: JSON.stringify({
+          file_id: meta.file_id,
+          start: 0,
+          end: meta.duration ?? 0,
+          min_duration: 10,
+          profile: 'patient_flow_v4',
+        }),
       })
       const list = (result.events ?? []).slice().sort((a, b) => a.start - b.start)
       setEvents(list)
