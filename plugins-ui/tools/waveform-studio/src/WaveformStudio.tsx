@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   COLORS, lowerBound, makeClock, parseMarks, readDataset,
   type Dataset, type Mark,
@@ -16,12 +16,9 @@ import {
  * 检测不在本工具内进行：叠加 Detector 的 reviewed_events.csv，或调用 /api/expert/runs。
  */
 
-const PLOT_LEFT = 64
-const PLOT_RIGHT = 980
 const TRACK_HEIGHT = 156
 const TRACK_GAP = 18
 const AXIS_HEIGHT = 26
-const VIEW_WIDTH = 1000
 
 const MIN_SPAN = 0.5
 
@@ -44,11 +41,24 @@ export function WaveformStudio() {
   const [notice, setNotice] = useState('')
   const [dragging, setDragging] = useState(false)
   const [hover, setHover] = useState<{ ratio: number; time: number }>()
+  const [plotWidth, setPlotWidth] = useState(1000)
+  const canvasRef = useRef<HTMLDivElement>(null)
 
   const csvRef = useRef<HTMLInputElement>(null)
   const markRef = useRef<HTMLInputElement>(null)
   const plotRef = useRef<SVGSVGElement>(null)
   const dragRef = useRef<{ x: number; from: number; to: number }>()
+
+  // 视口宽度按真实像素计算：viewBox 与实际宽度 1:1，避免非等比缩放导致线条发虚。
+  useEffect(() => {
+    const node = canvasRef.current
+    if (!node) return
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) setPlotWidth(Math.max(360, Math.round(entry.contentRect.width)))
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
 
   const duration = dataset?.duration ?? 0
   const clock = useMemo(() => makeClock(dataset?.start), [dataset?.start])
@@ -82,14 +92,17 @@ export function WaveformStudio() {
     }
   }, [])
 
+  const plotLeft = 64
+  const plotRight = Math.max(plotLeft + 120, plotWidth - 8)
+
   const chart = useMemo(() => {
     if (!dataset || !shown.length) return undefined
     const span = viewport.to - viewport.from || 1
-    const width = PLOT_RIGHT - PLOT_LEFT
+    const width = plotRight - plotLeft
     const fromIndex = Math.max(0, lowerBound(dataset.times, viewport.from) - 1)
     const toIndex = Math.min(dataset.times.length, lowerBound(dataset.times, viewport.to) + 2)
     const height = shown.length * (TRACK_HEIGHT + TRACK_GAP) - TRACK_GAP + AXIS_HEIGHT
-    const x = (value: number) => PLOT_LEFT + ((value - viewport.from) / span) * width
+    const x = (value: number) => plotLeft + ((value - viewport.from) / span) * width
 
     const tracksView = shown.map(track => {
       const index = dataset.tracks.indexOf(track)
@@ -130,7 +143,7 @@ export function WaveformStudio() {
       return {
         name: track.name, color: track.color, top, y, path,
         bars: sparse ? [] : [...perColumn.entries()].map(([column, range]) => ({
-          x: PLOT_LEFT + column, top: y(range.max), bottom: y(range.min),
+          x: plotLeft + column, top: y(range.max), bottom: y(range.min),
         })),
         ticks: [0, 0.5, 1].map(part => ({
           value: max - (max - min) * part, y: top + TRACK_HEIGHT * part,
@@ -235,14 +248,13 @@ export function WaveformStudio() {
           })}
         </div>}
 
-        <div className="ws-canvas">
+        <div className="ws-canvas" ref={canvasRef}>
           {!dataset && <div className="ws-empty">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" /></svg>
             <b>把 CSV 拖进来，或点「导入 CSV」</b>
             <span>按原始采样全分辨率绘制（与 Detector 同一套时基）；滚轮缩放、拖动平移</span>
           </div>}
-          {chart && <svg ref={plotRef} viewBox={`0 0 ${VIEW_WIDTH} ${chart.height}`} preserveAspectRatio="none"
-            style={{ height: chart.height }}
+          {chart && <svg ref={plotRef} viewBox={`0 0 ${plotWidth} ${chart.height}`} style={{ height: chart.height }}
             onWheel={event => {
               const rect = plotRef.current?.getBoundingClientRect()
               if (!rect) return
@@ -271,26 +283,26 @@ export function WaveformStudio() {
             onPointerLeave={() => { dragRef.current = undefined; setHover(undefined) }}>
 
             {chart.tracks.map(track => <g key={track.name}>
-              <rect x={PLOT_LEFT} y={track.top} width={PLOT_RIGHT - PLOT_LEFT} height={TRACK_HEIGHT}
+              <rect x={plotLeft} y={track.top} width={plotRight - plotLeft} height={TRACK_HEIGHT}
                 fill="transparent" stroke="currentColor" strokeOpacity=".08" />
-              {track.ticks.map((tick, index) => <text key={index} x={PLOT_LEFT - 6} y={tick.y + 3.5}
+              {track.ticks.map((tick, index) => <text key={index} x={plotLeft - 6} y={tick.y + 3.5}
                 textAnchor="end" fontSize="9.5" fontFamily="Consolas, monospace"
                 fill="currentColor" opacity=".55">
                 {Math.abs(tick.value) >= 100 ? tick.value.toFixed(0) : tick.value.toFixed(1)}
               </text>)}
-              <g stroke={track.color} strokeWidth="1" vectorEffect="non-scaling-stroke">
+              <g stroke={track.color} strokeWidth="1.1" vectorEffect="non-scaling-stroke">
                 {track.path
-                  ? <path d={track.path} fill="none" strokeWidth="1.2" strokeLinejoin="round" />
+                  ? <path d={track.path} fill="none" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
                   : track.bars.map(bar => <line key={bar.x} x1={bar.x} x2={bar.x} y1={bar.top} y2={bar.bottom} />)}
               </g>
-              <text x={PLOT_RIGHT - 4} y={track.top + 12} textAnchor="end" fontSize="10"
+              <text x={plotRight - 4} y={track.top + 12} textAnchor="end" fontSize="10"
                 fill={track.color} opacity=".9">{track.name}</text>
             </g>)}
 
             {marks.map((mark, index) => {
               if (mark.end < viewport.from || mark.start > viewport.to) return null
-              const left = Math.max(PLOT_LEFT, chart.x(mark.start))
-              const right = Math.min(PLOT_RIGHT, chart.x(mark.end))
+              const left = Math.max(plotLeft, chart.x(mark.start))
+              const right = Math.min(plotRight, chart.x(mark.end))
               const active = index === selected
               const color = mark.cause === 'device_associated' ? 'var(--ws-amber, #b7791f)' : 'var(--ws-accent, #2f7d6b)'
               return <g key={index} onClick={() => focusMark(index)} style={{ cursor: 'pointer' }}>
@@ -302,18 +314,18 @@ export function WaveformStudio() {
               </g>
             })}
 
-            {hover && <line x1={PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio}
-              x2={PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio}
-              y1={0} y2={chart.height - AXIS_HEIGHT} stroke="currentColor" strokeWidth="1" opacity=".28" />}
+            {hover && <line x1={plotLeft + (plotRight - plotLeft) * hover.ratio}
+              x2={plotLeft + (plotRight - plotLeft) * hover.ratio}
+              y1={0} y2={chart.height - AXIS_HEIGHT} stroke="currentColor" strokeWidth="1.1" opacity=".28" />}
 
             <g fill="currentColor" opacity=".55" fontSize="10" fontFamily="Consolas, monospace">
               {[0, 0.2, 0.4, 0.6, 0.8, 1].map(part => <text key={part}
-                x={PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * part} y={chart.height - 6}
+                x={plotLeft + (plotRight - plotLeft) * part} y={chart.height - 6}
                 textAnchor={part === 0 ? 'start' : part === 1 ? 'end' : 'middle'}>
                 {clock(viewport.from + (viewport.to - viewport.from) * part)}
               </text>)}
             </g>
-            {hover && <text x={Math.min(PLOT_RIGHT - 80, PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio + 5)}
+            {hover && <text x={Math.min(plotRight - 80, plotLeft + (plotRight - plotLeft) * hover.ratio + 5)}
               y={12} fontSize="10.5" fontFamily="Consolas, monospace" fill="currentColor" opacity=".8">
               {clock(hover.time)}
             </text>}

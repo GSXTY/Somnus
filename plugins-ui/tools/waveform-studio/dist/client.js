@@ -217,12 +217,9 @@ window.__ModuleLoader__.load({
     }
 
     // src/WaveformStudio.tsx
-    var PLOT_LEFT = 64;
-    var PLOT_RIGHT = 980;
     var TRACK_HEIGHT = 156;
     var TRACK_GAP = 18;
     var AXIS_HEIGHT = 26;
-    var VIEW_WIDTH = 1e3;
     var MIN_SPAN = 0.5;
     var CLASS_LABEL = {
       complete: "\u5B8C\u6574 >10s",
@@ -241,10 +238,21 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = (0, import_react.useState)("");
       const [dragging, setDragging] = (0, import_react.useState)(false);
       const [hover, setHover] = (0, import_react.useState)();
+      const [plotWidth, setPlotWidth] = (0, import_react.useState)(1e3);
+      const canvasRef = (0, import_react.useRef)(null);
       const csvRef = (0, import_react.useRef)(null);
       const markRef = (0, import_react.useRef)(null);
       const plotRef = (0, import_react.useRef)(null);
       const dragRef = (0, import_react.useRef)();
+      (0, import_react.useEffect)(() => {
+        const node = canvasRef.current;
+        if (!node) return;
+        const observer = new ResizeObserver((entries) => {
+          for (const entry of entries) setPlotWidth(Math.max(360, Math.round(entry.contentRect.width)));
+        });
+        observer.observe(node);
+        return () => observer.disconnect();
+      }, []);
       const duration = dataset?.duration ?? 0;
       const clock = (0, import_react.useMemo)(() => makeClock(dataset?.start), [dataset?.start]);
       const shown = (0, import_react.useMemo)(() => (dataset?.tracks ?? []).filter((t) => !hidden.includes(t.name)), [dataset, hidden]);
@@ -281,14 +289,16 @@ window.__ModuleLoader__.load({
           setError(failure instanceof Error ? failure.message : "\u8BFB\u53D6\u4E8B\u4EF6\u6587\u4EF6\u5931\u8D25");
         }
       }, []);
+      const plotLeft = 64;
+      const plotRight = Math.max(plotLeft + 120, plotWidth - 8);
       const chart = (0, import_react.useMemo)(() => {
         if (!dataset || !shown.length) return void 0;
         const span = viewport.to - viewport.from || 1;
-        const width = PLOT_RIGHT - PLOT_LEFT;
+        const width = plotRight - plotLeft;
         const fromIndex = Math.max(0, lowerBound(dataset.times, viewport.from) - 1);
         const toIndex = Math.min(dataset.times.length, lowerBound(dataset.times, viewport.to) + 2);
         const height = shown.length * (TRACK_HEIGHT + TRACK_GAP) - TRACK_GAP + AXIS_HEIGHT;
-        const x = (value) => PLOT_LEFT + (value - viewport.from) / span * width;
+        const x = (value) => plotLeft + (value - viewport.from) / span * width;
         const tracksView = shown.map((track) => {
           const index = dataset.tracks.indexOf(track);
           const perColumn = /* @__PURE__ */ new Map();
@@ -342,7 +352,7 @@ window.__ModuleLoader__.load({
             y,
             path,
             bars: sparse ? [] : [...perColumn.entries()].map(([column, range]) => ({
-              x: PLOT_LEFT + column,
+              x: plotLeft + column,
               top: y(range.max),
               bottom: y(range.min)
             })),
@@ -498,12 +508,11 @@ window.__ModuleLoader__.load({
             /* @__PURE__ */ React.createElement("i", { style: { background: COLORS[index % COLORS.length] } }),
             track.name
           );
-        })), /* @__PURE__ */ React.createElement("div", { className: "ws-canvas" }, !dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("path", { d: "M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" })), /* @__PURE__ */ React.createElement("b", null, "\u628A CSV \u62D6\u8FDB\u6765\uFF0C\u6216\u70B9\u300C\u5BFC\u5165 CSV\u300D"), /* @__PURE__ */ React.createElement("span", null, "\u6309\u539F\u59CB\u91C7\u6837\u5168\u5206\u8FA8\u7387\u7ED8\u5236\uFF08\u4E0E Detector \u540C\u4E00\u5957\u65F6\u57FA\uFF09\uFF1B\u6EDA\u8F6E\u7F29\u653E\u3001\u62D6\u52A8\u5E73\u79FB")), chart && /* @__PURE__ */ React.createElement(
+        })), /* @__PURE__ */ React.createElement("div", { className: "ws-canvas", ref: canvasRef }, !dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("path", { d: "M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" })), /* @__PURE__ */ React.createElement("b", null, "\u628A CSV \u62D6\u8FDB\u6765\uFF0C\u6216\u70B9\u300C\u5BFC\u5165 CSV\u300D"), /* @__PURE__ */ React.createElement("span", null, "\u6309\u539F\u59CB\u91C7\u6837\u5168\u5206\u8FA8\u7387\u7ED8\u5236\uFF08\u4E0E Detector \u540C\u4E00\u5957\u65F6\u57FA\uFF09\uFF1B\u6EDA\u8F6E\u7F29\u653E\u3001\u62D6\u52A8\u5E73\u79FB")), chart && /* @__PURE__ */ React.createElement(
           "svg",
           {
             ref: plotRef,
-            viewBox: `0 0 ${VIEW_WIDTH} ${chart.height}`,
-            preserveAspectRatio: "none",
+            viewBox: `0 0 ${plotWidth} ${chart.height}`,
             style: { height: chart.height },
             onWheel: (event) => {
               const rect = plotRef.current?.getBoundingClientRect();
@@ -538,9 +547,9 @@ window.__ModuleLoader__.load({
           chart.tracks.map((track) => /* @__PURE__ */ React.createElement("g", { key: track.name }, /* @__PURE__ */ React.createElement(
             "rect",
             {
-              x: PLOT_LEFT,
+              x: plotLeft,
               y: track.top,
-              width: PLOT_RIGHT - PLOT_LEFT,
+              width: plotRight - plotLeft,
               height: TRACK_HEIGHT,
               fill: "transparent",
               stroke: "currentColor",
@@ -550,7 +559,7 @@ window.__ModuleLoader__.load({
             "text",
             {
               key: index,
-              x: PLOT_LEFT - 6,
+              x: plotLeft - 6,
               y: tick.y + 3.5,
               textAnchor: "end",
               fontSize: "9.5",
@@ -559,10 +568,10 @@ window.__ModuleLoader__.load({
               opacity: ".55"
             },
             Math.abs(tick.value) >= 100 ? tick.value.toFixed(0) : tick.value.toFixed(1)
-          )), /* @__PURE__ */ React.createElement("g", { stroke: track.color, strokeWidth: "1", vectorEffect: "non-scaling-stroke" }, track.path ? /* @__PURE__ */ React.createElement("path", { d: track.path, fill: "none", strokeWidth: "1.2", strokeLinejoin: "round" }) : track.bars.map((bar) => /* @__PURE__ */ React.createElement("line", { key: bar.x, x1: bar.x, x2: bar.x, y1: bar.top, y2: bar.bottom }))), /* @__PURE__ */ React.createElement(
+          )), /* @__PURE__ */ React.createElement("g", { stroke: track.color, strokeWidth: "1.1", vectorEffect: "non-scaling-stroke" }, track.path ? /* @__PURE__ */ React.createElement("path", { d: track.path, fill: "none", strokeWidth: "1.8", strokeLinejoin: "round", strokeLinecap: "round" }) : track.bars.map((bar) => /* @__PURE__ */ React.createElement("line", { key: bar.x, x1: bar.x, x2: bar.x, y1: bar.top, y2: bar.bottom }))), /* @__PURE__ */ React.createElement(
             "text",
             {
-              x: PLOT_RIGHT - 4,
+              x: plotRight - 4,
               y: track.top + 12,
               textAnchor: "end",
               fontSize: "10",
@@ -573,8 +582,8 @@ window.__ModuleLoader__.load({
           ))),
           marks.map((mark, index) => {
             if (mark.end < viewport.from || mark.start > viewport.to) return null;
-            const left = Math.max(PLOT_LEFT, chart.x(mark.start));
-            const right = Math.min(PLOT_RIGHT, chart.x(mark.end));
+            const left = Math.max(plotLeft, chart.x(mark.start));
+            const right = Math.min(plotRight, chart.x(mark.end));
             const active = index === selected;
             const color = mark.cause === "device_associated" ? "var(--ws-amber, #b7791f)" : "var(--ws-accent, #2f7d6b)";
             return /* @__PURE__ */ React.createElement("g", { key: index, onClick: () => focusMark(index), style: { cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
@@ -595,12 +604,12 @@ window.__ModuleLoader__.load({
           hover && /* @__PURE__ */ React.createElement(
             "line",
             {
-              x1: PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio,
-              x2: PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio,
+              x1: plotLeft + (plotRight - plotLeft) * hover.ratio,
+              x2: plotLeft + (plotRight - plotLeft) * hover.ratio,
               y1: 0,
               y2: chart.height - AXIS_HEIGHT,
               stroke: "currentColor",
-              strokeWidth: "1",
+              strokeWidth: "1.1",
               opacity: ".28"
             }
           ),
@@ -608,7 +617,7 @@ window.__ModuleLoader__.load({
             "text",
             {
               key: part,
-              x: PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * part,
+              x: plotLeft + (plotRight - plotLeft) * part,
               y: chart.height - 6,
               textAnchor: part === 0 ? "start" : part === 1 ? "end" : "middle"
             },
@@ -617,7 +626,7 @@ window.__ModuleLoader__.load({
           hover && /* @__PURE__ */ React.createElement(
             "text",
             {
-              x: Math.min(PLOT_RIGHT - 80, PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio + 5),
+              x: Math.min(plotRight - 80, plotLeft + (plotRight - plotLeft) * hover.ratio + 5),
               y: 12,
               fontSize: "10.5",
               fontFamily: "Consolas, monospace",
