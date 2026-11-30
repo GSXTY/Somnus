@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 /**
- * CSV 数据可视化（波形画图工具）。
+ * CSV 数据可视化（多通道波形画图工具）。
  *
- * 定位：日常"看图"的主入口。检测交给 Detector V31，本工具负责把 CSV 画清楚，
- * 并把 Detector 的事件叠加到图上。
+ * 设计参照内置波形页的好部分：
+ *   - 多通道纵向堆叠，每个通道独立纵轴与单位，共用一条时间轴；
+ *   - 时间轴显示 CSV 的真实时钟（meta.start + 偏移），不是从 00:00 起算；
+ *   - 滚轮以光标为锚点缩放、拖动平移、全览。
  *
- * 数据来源：
- *   GET  /api/open                 导入 CSV（裸字节 + X-Filename）→ 元信息
- *   GET  /api/wave                 按视口取点（start/end/channel/pixels）
- *   POST /api/expert/runs          运行 Detector（可选）→ 事件 + 标记
- *   GET  /api/expert/runs/{id}/events
- *   本地导入 reviewed_events.csv    已有检测结果直接叠加，不必重跑
- *
- * 交互：滚轮缩放（以光标为锚点）、拖动平移、全览、跳转到事件、悬停读数。
+ * 检测交给 Detector V31（本插件不跑 patient_flow_v4）：
+ *   - 「叠加事件表」读 reviewed_events.csv；
+ *   - 或「运行检测」调 /api/expert/runs 后台跑，完成后自动叠加。
  */
 
 type BridgeResponse = { status: number; body: ArrayBuffer }
@@ -21,10 +18,18 @@ type Bridge = {
   request(path: string, init?: {
     method?: string; headers?: Record<string, string>; body?: unknown
   }): Promise<BridgeResponse>
-  origin?(): Promise<string>
 }
 
-type Meta = { file_id: string; name?: string; duration?: number; channels?: string[]; gaps?: unknown }
+type Meta = {
+  file_id: string
+  name?: string
+  duration?: number
+  start?: string
+  channels?: string[]
+  channel_units?: Record<string, string>
+  gaps?: unknown[]
+}
+
 type Series = { series: Record<string, [number, number | null, number][]>; start: number; end: number }
 
 type Mark = {
@@ -43,6 +48,13 @@ const CLASS_LABEL: Record<string, string> = {
   short: '≤10s 辅助',
   truncated: '边界截断',
 }
+
+/** 默认展示的通道（按优先级挑，缺哪个跳过）。 */
+const TRACK_CANDIDATES: RegExp[] = [
+  /^气压1$/, /^气压2$/, /差压/, /控制压力/, /治疗压/, /^流量$/, /漏气/,
+]
+
+const COLORS = ['#2f7d6b', '#c9761f', '#8b8f96', '#b8860b', '#7a4fb5', '#1f5fa8', '#c0392b']
 
 function api(): Bridge | undefined {
   return (window as unknown as { somnusApi?: Bridge }).somnusApi
@@ -64,7 +76,6 @@ async function call<T>(path: string, init?: Parameters<Bridge['request']>[1]): P
   return data as T
 }
 
-/** 解析 Detector 的 reviewed_events.csv（浏览器端，容忍 BOM 与引号）。 */
 function parseCsv(text: string): Record<string, string>[] {
   const rows: string[][] = []
   let row: string[] = []
@@ -110,18 +121,41 @@ function toMark(row: Record<string, string>): Mark | undefined {
   }
 }
 
-function clock(seconds: number): string {
-  if (!Number.isFinite(seconds)) return '—'
-  const total = Math.max(0, Math.floor(seconds))
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+/** 把 meta.start（"2026-11-05 09:15:26"）当作本地时间，加上偏移秒数。 */
+function makeClock(start: string | undefined) {
+  const base = start ? Date.parse(start.replace(' ', 'T')) : NaN
+  return (seconds: number): string => {
+    if (!Number.isFinite(base)) {
+      const total = Math.max(0, Math.floor(seconds))
+      return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+    }
+    const at = new Date(base + seconds * 1000)
+    return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}:${String(at.getSeconds()).padStart(2, '0')}`
+  }
 }
 
-const PLOT = { width: 1000, height: 320, left: 12, right: 988, top: 14, bottom: 286 }
+const PLOT_LEFT = 58
+const PLOT_RIGHT = 986
+const TRACK_HEIGHT = 84
+const TRACK_GAP = 14
+const AXIS_HEIGHT = 26
 const MIN_SPAN = 3
+
+function pickTracks(channels: string[]): string[] {
+  const chosen: string[] = []
+  for (const pattern of TRACK_CANDIDATES) {
+    const found = channels.find(name => pattern.test(name))
+    if (found && !chosen.includes(found)) chosen.push(found)
+    if (chosen.length >= 6) break
+  }
+  if (!chosen.length) chosen.push(...channels.slice(0, 3))
+  return chosen
+}
 
 export function WaveformStudio() {
   const [meta, setMeta] = useState<Meta>()
-  const [channel, setChannel] = useState<string>()
+  const [tracks, setTracks] = useState<string[]>([])
+  const [hidden, setHidden] = useState<string[]>([])
   const [series, setSeries] = useState<Series>()
   const [viewport, setViewport] = useState<{ from: number; to: number }>({ from: 0, to: 60 })
   const [marks, setMarks] = useState<Mark[]>([])
@@ -131,7 +165,7 @@ export function WaveformStudio() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [dragging, setDragging] = useState(false)
-  const [hover, setHover] = useState<{ x: number; time: number; value: number | null }>()
+  const [hover, setHover] = useState<{ ratio: number; time: number }>()
   const [runInfo, setRunInfo] = useState<{ status: string; elapsed: number; log: string[] }>()
   const [mode, setMode] = useState<'light' | 'fast' | 'deep'>('light')
 
@@ -143,15 +177,20 @@ export function WaveformStudio() {
   const bytesRef = useRef<ArrayBuffer>()
 
   const duration = meta?.duration ?? 0
+  const clock = useMemo(() => makeClock(meta?.start), [meta?.start])
+  const shown = useMemo(() => tracks.filter(name => !hidden.includes(name)), [tracks, hidden])
 
-  const loadWave = useCallback(async (target: Meta, name: string, from: number, to: number) => {
+  const loadWave = useCallback(async (target: Meta, names: string[], from: number, to: number) => {
+    if (!names.length) return
     const ticket = ++requestRef.current
     setBusy('wave')
     try {
       const query = new URLSearchParams({
-        start: String(Math.max(0, from)), end: String(Math.min(target.duration ?? to, to)),
-        channel: name, pixels: '2400',
+        start: String(Math.max(0, from)),
+        end: String(Math.min(target.duration ?? to, to)),
+        pixels: '1800',
       })
+      for (const name of names) query.append('channel', name)
       const data = await call<Series>(`/api/wave?${query.toString()}`)
       if (ticket !== requestRef.current) return
       setSeries(data)
@@ -160,16 +199,15 @@ export function WaveformStudio() {
     }
   }, [])
 
-  /** 视口变化后取数（拖拽时延后，避免每帧请求）。 */
   useEffect(() => {
-    if (!meta || !channel) return
+    if (!meta || !shown.length) return
     const timer = window.setTimeout(() => {
-      void loadWave(meta, channel, viewport.from, viewport.to).catch(failure => {
+      void loadWave(meta, shown, viewport.from, viewport.to).catch(failure => {
         setError(failure instanceof Error ? failure.message : '读取波形失败')
       })
-    }, 120)
+    }, 140)
     return () => window.clearTimeout(timer)
-  }, [meta, channel, viewport, loadWave])
+  }, [meta, shown, viewport, loadWave])
 
   const importCsv = useCallback(async (file: File) => {
     if (busy === 'scan') return
@@ -182,13 +220,14 @@ export function WaveformStudio() {
         headers: { 'Content-Type': 'text/csv', 'X-Filename': encodeURIComponent(file.name) },
         body: bytes,
       })
-      const first = data.channels?.[0]
+      const picked = pickTracks(data.channels ?? [])
       setMeta(data)
-      setChannel(first)
+      setTracks(picked)
+      setHidden([])
       const span = data.duration ?? 60
       setViewport({ from: 0, to: span })
-      if (first) await loadWave(data, first, 0, span)
-      setNotice(`${data.name ?? file.name} · ${clock(data.duration ?? 0)} · ${(data.channels ?? []).length} 通道`)
+      await loadWave(data, picked, 0, span)
+      setNotice(`${data.name ?? file.name} · ${(data.duration ?? 0).toFixed(1)} 秒 · ${picked.length} 个通道`)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '导入失败')
       setMeta(undefined); setSeries(undefined)
@@ -199,8 +238,7 @@ export function WaveformStudio() {
 
   const importMarks = useCallback(async (file: File) => {
     try {
-      const rows = parseCsv(await file.text())
-      const parsed = rows.map(toMark).filter((item): item is Mark => item !== undefined)
+      const parsed = parseCsv(await file.text()).map(toMark).filter((item): item is Mark => item !== undefined)
       setMarks(parsed)
       setMarkSource(file.name)
       setSelected(parsed.length ? 0 : -1)
@@ -216,7 +254,7 @@ export function WaveformStudio() {
     setBusy('scan'); setError(''); setNotice('')
     setRunInfo({ status: 'running', elapsed: 0, log: [] })
     try {
-      const response = await call<{ id: string }>('/api/expert/runs', {
+      const started = await call<{ id: string }>('/api/expert/runs', {
         method: 'POST',
         headers: {
           'Content-Type': 'text/csv',
@@ -226,20 +264,14 @@ export function WaveformStudio() {
         body: bytesRef.current,
       })
       const poll = async (): Promise<void> => {
-        const status = await call<{
-          status: string; elapsed: number; log?: string[]; error?: string
-        }>(`/api/expert/runs/${response.id}`)
+        const status = await call<{ status: string; elapsed: number; log?: string[]; error?: string }>(
+          `/api/expert/runs/${started.id}`)
         setRunInfo({ status: status.status, elapsed: status.elapsed ?? 0, log: status.log ?? [] })
         if (status.status === 'running') { window.setTimeout(() => { void poll() }, 1200); return }
-        if (status.status === 'failed') {
-          setError(status.error || 'Detector 未能完成')
-          setBusy('')
-          return
-        }
-        const packet = await call<{ events: Record<string, string>[] }>(`/api/expert/runs/${response.id}/events`)
+        if (status.status === 'failed') { setError(status.error || 'Detector 未能完成'); setBusy(''); return }
+        const packet = await call<{ events: Record<string, string>[] }>(`/api/expert/runs/${started.id}/events`)
         const parsed = (packet.events ?? []).map(toMark).filter((item): item is Mark => item !== undefined)
-        setMarks(parsed)
-        setMarkSource(`Detector · ${mode}`)
+        setMarks(parsed); setMarkSource(`Detector · ${mode}`)
         setSelected(parsed.length ? 0 : -1)
         setNotice(`Detector 完成：${parsed.length} 段保留事件`)
         setBusy('')
@@ -252,30 +284,51 @@ export function WaveformStudio() {
     }
   }, [busy, meta, mode])
 
-  const points = useMemo(() => (series && channel ? series.series[channel] ?? [] : []), [series, channel])
-
-  const geometry = useMemo(() => {
-    const values: number[] = []
-    for (const point of points) if (typeof point[1] === 'number' && Number.isFinite(point[1])) values.push(point[1])
-    if (!values.length) return undefined
-    let min = Math.min(...values)
-    let max = Math.max(...values)
-    if (min === max) { min -= 0.5; max += 0.5 }
-    const pad = (max - min) * 0.08
-    min -= pad; max += pad
+  const chart = useMemo(() => {
+    if (!series || !shown.length) return undefined
     const span = viewport.to - viewport.from || 1
-    const x = (value: number) => PLOT.left + ((value - viewport.from) / span) * (PLOT.right - PLOT.left)
-    const y = (value: number) => PLOT.bottom - ((value - min) / (max - min)) * (PLOT.bottom - PLOT.top)
-    let d = ''
-    let pen = false
-    for (const [at, value] of points) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) { pen = false; continue }
-      if (at < viewport.from - span || at > viewport.to + span) continue
-      d += `${pen ? ' L' : ' M'}${x(at).toFixed(1)},${y(value).toFixed(1)}`
-      pen = true
-    }
-    return { d, x, y, min, max }
-  }, [points, viewport])
+    const width = PLOT_RIGHT - PLOT_LEFT
+    const perColumn = span / width
+    const height = shown.length * (TRACK_HEIGHT + TRACK_GAP) - TRACK_GAP + AXIS_HEIGHT
+    const x = (value: number) => PLOT_LEFT + ((value - viewport.from) / span) * width
+    const tracksView = shown.map((name, index) => {
+      const points = series.series[name] ?? []
+      const columns = new Map<number, { min: number; max: number }>()
+      let min = Infinity
+      let max = -Infinity
+      for (const [at, value] of points) {
+        if (typeof value !== 'number' || !Number.isFinite(value)) continue
+        if (value < min) min = value
+        if (value > max) max = value
+        if (at < viewport.from || at > viewport.to) continue
+        const column = Math.round((at - viewport.from) / perColumn)
+        const current = columns.get(column)
+        if (current) {
+          if (value < current.min) current.min = value
+          if (value > current.max) current.max = value
+        } else columns.set(column, { min: value, max: value })
+      }
+      if (!Number.isFinite(min) || !Number.isFinite(max)) { min = 0; max = 1 }
+      if (min === max) { min -= 0.5; max += 0.5 }
+      const pad = (max - min) * 0.08
+      min -= pad; max += pad
+      const top = index * (TRACK_HEIGHT + TRACK_GAP)
+      const y = (value: number) => top + TRACK_HEIGHT - ((value - min) / (max - min)) * TRACK_HEIGHT
+      const bars = [...columns.entries()].map(([column, range]) => ({
+        x: PLOT_LEFT + column, top: y(range.max), bottom: y(range.min),
+      }))
+      const ticks = [0, 0.5, 1].map(part => {
+        const value = max - (max - min) * part
+        return { value, y: top + TRACK_HEIGHT * part }
+      })
+      return {
+        name, top, y, bars, ticks,
+        unit: meta?.channel_units?.[name] ?? '',
+        color: COLORS[tracks.indexOf(name) % COLORS.length],
+      }
+    })
+    return { x, tracks: tracksView, height, width }
+  }, [meta, series, shown, tracks, viewport])
 
   const zoom = useCallback((factor: number, anchor?: number) => {
     const span = viewport.to - viewport.from
@@ -289,9 +342,9 @@ export function WaveformStudio() {
     setViewport({ from: Math.max(0, from), to: Math.min(duration, Math.max(to, MIN_SPAN)) })
   }, [duration, viewport])
 
-  const pan = useCallback((deltaSeconds: number) => {
+  const pan = useCallback((delta: number) => {
     const span = viewport.to - viewport.from
-    let from = viewport.from + deltaSeconds
+    let from = viewport.from + delta
     let to = from + span
     if (from < 0) { to -= from; from = 0 }
     if (to > duration) { from -= to - duration; to = duration }
@@ -302,39 +355,11 @@ export function WaveformStudio() {
     setSelected(index)
     const mark = marks[index]
     if (!mark) return
-    const margin = Math.max(6, (mark.end - mark.start) * 0.8)
+    const margin = Math.max(5, (mark.end - mark.start) * 1.2)
     setViewport({ from: Math.max(0, mark.start - margin), to: Math.min(duration, mark.end + margin) })
   }, [duration, marks])
 
-  const onWheel = useCallback((event: React.WheelEvent<SVGSVGElement>) => {
-    if (!plotRef.current) return
-    const rect = plotRef.current.getBoundingClientRect()
-    const ratio = (event.clientX - rect.left) / rect.width
-    const anchor = viewport.from + (viewport.to - viewport.from) * ratio
-    zoom(event.deltaY > 0 ? 1.25 : 0.8, anchor)
-  }, [viewport, zoom])
-
-  const onPointerMove = useCallback((event: React.PointerEvent<SVGSVGElement>) => {
-    const rect = plotRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-    const time = viewport.from + (viewport.to - viewport.from) * ratio
-    if (dragRef.current) {
-      const secondsPerPixel = (dragRef.current.to - dragRef.current.from) / rect.width
-      const moved = (dragRef.current.x - event.clientX) * secondsPerPixel
-      setViewport({ from: dragRef.current.from + moved, to: dragRef.current.to + moved })
-      return
-    }
-    let nearest: number | null = null
-    let best = Infinity
-    for (const [at, value] of points) {
-      if (typeof value !== 'number') continue
-      const distance = Math.abs(at - time)
-      if (distance < best) { best = distance; nearest = value }
-    }
-    setHover({ x: ratio * rect.width, time, value: best < 2 ? nearest : null })
-  }, [points, viewport])
-
+  const current = selected >= 0 ? marks[selected] : undefined
   const legend = useMemo(() => {
     const counts = new Map<string, number>()
     for (const mark of marks) {
@@ -344,8 +369,6 @@ export function WaveformStudio() {
     return counts
   }, [marks])
 
-  const current = selected >= 0 ? marks[selected] : undefined
-
   return <div className="waveform-studio"
     onDragOver={event => { event.preventDefault(); setDragging(true) }}
     onDragLeave={() => setDragging(false)}
@@ -354,14 +377,14 @@ export function WaveformStudio() {
       event.preventDefault(); setDragging(false)
       const file = event.dataTransfer?.files?.[0]
       if (!file) return
-      if (file.name.toLowerCase().endsWith('.csv') && /event|review|检测|事件/.test(file.name)) void importMarks(file)
+      if (/event|review|事件|标记/.test(file.name)) void importMarks(file)
       else void importCsv(file)
     }}>
 
     <header className="ws-head">
       <div className="ws-title">
         <h1>CSV 数据可视化</h1>
-        <p>导入 CSV 看波形 · 叠加 Detector 事件与标记 · 工程波形，不作诊断依据</p>
+        <p>多通道波形浏览 · 叠加 Detector 事件 · 工程波形，不作诊断依据</p>
       </div>
       <div className="ws-actions">
         <input ref={csvRef} type="file" accept=".csv" hidden
@@ -370,8 +393,7 @@ export function WaveformStudio() {
           onChange={event => { const file = event.target.files?.[0]; if (file) void importMarks(file); event.target.value = '' }} />
         <button type="button" className="ws-btn" disabled={busy === 'import'}
           onClick={() => csvRef.current?.click()}>{busy === 'import' ? '导入中…' : '导入 CSV'}</button>
-        <button type="button" className="ws-btn" onClick={() => markRef.current?.click()}
-          title="叠加已有检测结果（reviewed_events.csv）">叠加事件表</button>
+        <button type="button" className="ws-btn" onClick={() => markRef.current?.click()}>叠加事件表</button>
         <label className="ws-mode">检测
           <select value={mode} onChange={event => setMode(event.target.value as typeof mode)}>
             <option value="light">轻量</option>
@@ -390,33 +412,45 @@ export function WaveformStudio() {
     <div className="ws-body">
       <section className="ws-main">
         <div className="ws-toolbar">
-          <button type="button" className="ws-btn small" disabled={!meta} onClick={() => setViewport({ from: 0, to: duration || 60 })}>全览</button>
+          <button type="button" className="ws-btn small" disabled={!meta}
+            onClick={() => setViewport({ from: 0, to: duration || 60 })}>全览</button>
           <button type="button" className="ws-btn small" disabled={!meta} onClick={() => zoom(0.5)}>放大</button>
           <button type="button" className="ws-btn small" disabled={!meta} onClick={() => zoom(2)}>缩小</button>
-          <button type="button" className="ws-btn small" disabled={!meta} onClick={() => pan(-(viewport.to - viewport.from) * 0.3)}>←</button>
-          <button type="button" className="ws-btn small" disabled={!meta} onClick={() => pan((viewport.to - viewport.from) * 0.3)}>→</button>
+          <button type="button" className="ws-btn small" disabled={!meta}
+            onClick={() => pan(-(viewport.to - viewport.from) * 0.3)}>←</button>
+          <button type="button" className="ws-btn small" disabled={!meta}
+            onClick={() => pan((viewport.to - viewport.from) * 0.3)}>→</button>
           <span className="ws-span">{clock(viewport.from)} – {clock(viewport.to)}（{Math.round(viewport.to - viewport.from)} s）</span>
-          {meta && (meta.channels ?? []).length > 1 && <label className="ws-mode">通道
-            <select value={channel ?? ''} onChange={event => {
-              setChannel(event.target.value)
-              if (meta) void loadWave(meta, event.target.value, viewport.from, viewport.to)
-            }}>
-              {(meta.channels ?? []).map(name => <option key={name} value={name}>{name}</option>)}
-            </select>
-          </label>}
           {markSource && <span className="ws-badge">事件源：{markSource}（{marks.length}）</span>}
           {busy === 'wave' && <span className="ws-badge">读取中…</span>}
         </div>
+
+        {tracks.length > 0 && <div className="ws-channels">
+          {tracks.map((name, index) => {
+            const off = hidden.includes(name)
+            return <button key={name} type="button" className="ws-channel" data-off={off ? 'true' : undefined}
+              onClick={() => setHidden(prev => off ? prev.filter(item => item !== name) : [...prev, name])}
+              title={off ? '点击显示' : '点击隐藏'}>
+              <i style={{ background: COLORS[index % COLORS.length] }} />
+              {name}
+            </button>
+          })}
+        </div>}
 
         <div className="ws-canvas">
           {!meta && <div className="ws-empty">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" /></svg>
             <b>把 CSV 拖进来，或点「导入 CSV」</b>
-            <span>滚轮缩放、拖动平移；再点「叠加事件表」或「运行检测」把标记叠上来</span>
+            <span>多通道纵向排列；滚轮缩放、拖动平移；再叠加 Detector 的事件</span>
           </div>}
-          {meta && !geometry && <div className="ws-empty"><b>正在读取波形…</b></div>}
-          {geometry && meta && <svg ref={plotRef} viewBox={`0 0 ${PLOT.width} ${PLOT.height}`} preserveAspectRatio="none"
-            onWheel={onWheel}
+          {meta && !chart && <div className="ws-empty"><b>正在读取波形…</b></div>}
+          {chart && <svg ref={plotRef} viewBox={`0 0 1000 ${chart.height}`} preserveAspectRatio="none"
+            onWheel={event => {
+              const rect = plotRef.current?.getBoundingClientRect()
+              if (!rect) return
+              const ratio = (event.clientX - rect.left) / rect.width
+              zoom(event.deltaY > 0 ? 1.25 : 0.8, viewport.from + (viewport.to - viewport.from) * ratio)
+            }}
             onPointerDown={event => {
               dragRef.current = { x: event.clientX, from: viewport.from, to: viewport.to }
               event.currentTarget.setPointerCapture(event.pointerId)
@@ -425,47 +459,69 @@ export function WaveformStudio() {
               dragRef.current = undefined
               event.currentTarget.releasePointerCapture(event.pointerId)
             }}
-            onPointerMove={onPointerMove}
+            onPointerMove={event => {
+              const rect = plotRef.current?.getBoundingClientRect()
+              if (!rect) return
+              const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+              if (dragRef.current) {
+                const perPixel = (dragRef.current.to - dragRef.current.from) / rect.width
+                const moved = (dragRef.current.x - event.clientX) * perPixel
+                pan(moved)
+                return
+              }
+              setHover({ ratio, time: viewport.from + (viewport.to - viewport.from) * ratio })
+            }}
             onPointerLeave={() => { dragRef.current = undefined; setHover(undefined) }}>
-            <g stroke="currentColor" strokeWidth="1" opacity=".07">
-              {[0, 1, 2, 3, 4].map(index => {
-                const y = PLOT.top + ((PLOT.bottom - PLOT.top) / 4) * index
-                return <line key={index} x1={PLOT.left} x2={PLOT.right} y1={y} y2={y} />
-              })}
-            </g>
+
+            {chart.tracks.map(track => <g key={track.name}>
+              <rect x={PLOT_LEFT} y={track.top} width={PLOT_RIGHT - PLOT_LEFT} height={TRACK_HEIGHT}
+                fill="transparent" stroke="currentColor" strokeOpacity=".08" />
+              {track.ticks.map((tick, index) => <g key={index}>
+                <text x={PLOT_LEFT - 6} y={tick.y + 3.5} textAnchor="end" fontSize="9.5"
+                  fontFamily="Consolas, monospace" fill="currentColor" opacity=".55">
+                  {Math.abs(tick.value) >= 100 ? tick.value.toFixed(0) : tick.value.toFixed(1)}
+                </text>
+              </g>)}
+              <text x={PLOT_LEFT - 6} y={track.top + 12} textAnchor="end" fontSize="9.5"
+                fill="currentColor" opacity=".45">{track.unit}</text>
+              <g stroke={track.color} strokeWidth="1" vectorEffect="non-scaling-stroke">
+                {track.bars.map(bar => <line key={bar.x} x1={bar.x} x2={bar.x} y1={bar.top} y2={bar.bottom} />)}
+              </g>
+              <text x={PLOT_RIGHT - 4} y={track.top + 12} textAnchor="end" fontSize="10"
+                fill={track.color} opacity=".9">{track.name}</text>
+            </g>)}
+
             {marks.map((mark, index) => {
               if (mark.end < viewport.from || mark.start > viewport.to) return null
-              const left = Math.max(PLOT.left, geometry.x(mark.start))
-              const right = Math.min(PLOT.right, geometry.x(mark.end))
+              const left = Math.max(PLOT_LEFT, chart.x(mark.start))
+              const right = Math.min(PLOT_RIGHT, chart.x(mark.end))
               const active = index === selected
-              const hatch = mark.durationClass === 'truncated'
               const device = mark.cause === 'device_associated'
+              const color = device ? 'var(--ws-amber, #b7791f)' : 'var(--ws-accent, #2f7d6b)'
               return <g key={index} onClick={() => focusMark(index)} style={{ cursor: 'pointer' }}>
-                <rect x={left} y={PLOT.top} width={Math.max(2, right - left)} height={PLOT.bottom - PLOT.top}
-                  fill={device ? 'var(--ws-amber, #b7791f)' : 'var(--ws-accent, #2f7d6b)'}
-                  fillOpacity={active ? 0.18 : 0.08}
-                  stroke={device ? 'var(--ws-amber, #b7791f)' : 'var(--ws-accent, #2f7d6b)'}
-                  strokeWidth={active ? 1.8 : 1}
-                  strokeDasharray={hatch ? '3 3' : mark.durationClass === 'short' ? '6 4' : undefined} />
+                <rect x={left} y={0} width={Math.max(2, right - left)} height={chart.height - AXIS_HEIGHT}
+                  fill={color} fillOpacity={active ? 0.14 : 0.06}
+                  stroke={color} strokeWidth={active ? 1.6 : 1}
+                  strokeDasharray={mark.durationClass === 'truncated' ? '3 3'
+                    : mark.durationClass === 'short' ? '6 4' : undefined} />
               </g>
             })}
-            <path d={geometry.d} fill="none" stroke="var(--ws-accent, #2f7d6b)" strokeWidth="1.4"
-              strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-            {hover && <g>
-              <line x1={PLOT.left + hover.x} x2={PLOT.left + hover.x} y1={PLOT.top} y2={PLOT.bottom}
-                stroke="currentColor" strokeWidth="1" opacity=".3" />
-              <text x={Math.min(PLOT.right - 120, PLOT.left + hover.x + 6)} y={PLOT.top + 12}
-                fontSize="10.5" fontFamily="Consolas, monospace" fill="currentColor" opacity=".75">
-                {clock(hover.time)}{hover.value === null ? '' : ` · ${hover.value.toFixed(3)}`}
-              </text>
-            </g>}
-            <g fill="currentColor" opacity=".5" fontSize="10" fontFamily="Consolas, monospace">
-              {[0, 0.25, 0.5, 0.75, 1].map(part => <text key={part}
-                x={PLOT.left + (PLOT.right - PLOT.left) * part} y={PLOT.height - 6}
+
+            {hover && <line x1={PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio}
+              x2={PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio}
+              y1={0} y2={chart.height - AXIS_HEIGHT} stroke="currentColor" strokeWidth="1" opacity=".28" />}
+
+            <g fill="currentColor" opacity=".55" fontSize="10" fontFamily="Consolas, monospace">
+              {[0, 0.2, 0.4, 0.6, 0.8, 1].map(part => <text key={part}
+                x={PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * part} y={chart.height - 6}
                 textAnchor={part === 0 ? 'start' : part === 1 ? 'end' : 'middle'}>
                 {clock(viewport.from + (viewport.to - viewport.from) * part)}
               </text>)}
             </g>
+            {hover && <text x={Math.min(PLOT_RIGHT - 70, PLOT_LEFT + (PLOT_RIGHT - PLOT_LEFT) * hover.ratio + 5)}
+              y={12} fontSize="10.5" fontFamily="Consolas, monospace" fill="currentColor" opacity=".8">
+              {clock(hover.time)}
+            </text>}
           </svg>}
         </div>
 
@@ -479,7 +535,7 @@ export function WaveformStudio() {
         </div>
         <div className="ws-list">
           {!marks.length && <p className="ws-list-empty">
-            导入波形后，可点「叠加事件表」读入 Detector 的 <code>reviewed_events.csv</code>，或直接点「运行检测」。
+            点「叠加事件表」读入 Detector 的 <code>reviewed_events.csv</code>，或直接点「运行检测」。
           </p>}
           {marks.map((mark, index) => <button key={index} type="button" className="ws-event"
             aria-selected={index === selected} onClick={() => focusMark(index)}>

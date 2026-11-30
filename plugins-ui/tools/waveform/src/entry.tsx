@@ -49,6 +49,15 @@ function WaveformPage() {
 
 export const inject = ['slots']
 
+/**
+ * 旧「波形分析」卡片是否出现在工具页。
+ *
+ * 检测已迁移到 Detector V31（见 plugins-ui/tools/waveform-studio），本插件内置的
+ * patient_flow_v4 不再作为日常检测入口。文件与面板注册保留，需要临时对照时把这里
+ * 改成 true 重新构建即可。
+ */
+const SHOW_LEGACY_CARD = false
+
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => injectStyles(), 'somnus-tool-waveform: styles')
 
@@ -58,6 +67,7 @@ export function apply(ctx: ClientContext): void {
     locale: LOCALE,
   }, () => <WaveformPage />))
 
+  if (!SHOW_LEGACY_CARD) return
   ctx.inject(['somnusTools'], scope => {
     const registry = scope.get('somnusTools') as ToolRegistryLike | undefined
     if (!registry) return
