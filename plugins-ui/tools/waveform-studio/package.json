@@ -1,0 +1,24 @@
+{
+  "name": "@local/somnus-tool-waveform-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Somnus 业务工具插件：波形查看器（新版）。手动导入 CSV，事件列表 + 证据面板。原波形分析插件保持不变。",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./dist/client.js",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "dist/client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web", "immediately": true },
+    "somnus": { "kind": "tool" }
+  }
+}

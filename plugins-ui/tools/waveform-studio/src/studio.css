@@ -1,0 +1,278 @@
+/*
+ * 波形查看器（新版）样式。
+ * 作用域：.waveform-studio（插件自注入，不污染宿主）。
+ * 配色与 Somnus 一致：--ws-accent #2F7D6B，暗色 #86CDBD。
+ */
+
+.waveform-studio {
+  --ws-bg: transparent;
+  --ws-surface: #ffffff;
+  --ws-surface-2: #f6fbf8;
+  --ws-surface-3: #eef6f1;
+  --ws-border: #dfede5;
+  --ws-border-strong: #c4dacc;
+  --ws-ink: #173a2e;
+  --ws-ink-soft: #4f6a61;
+  --ws-muted: #6e8578;
+  --ws-faint: #8fa89a;
+  --ws-accent: #2f7d6b;
+  --ws-accent-deep: #1f5d4e;
+  --ws-accent-soft: #ddefe4;
+  --ws-accent-wash: rgba(47, 125, 107, .08);
+  --ws-red: #c0392b;
+  --ws-red-bg: #fbeae7;
+  --ws-amber: #b7791f;
+  --ws-amber-bg: #fdf3e0;
+
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 24px 24px;
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font: 13px/1.55 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.waveform-studio *,
+.waveform-studio *::before,
+.waveform-studio *::after { box-sizing: border-box; }
+.waveform-studio button,
+.waveform-studio input,
+.waveform-studio select { font: inherit; color: inherit; }
+.waveform-studio button { cursor: pointer; }
+.waveform-studio :focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 2px; }
+.waveform-studio svg { display: block; }
+
+/* 拖拽提示 */
+.waveform-studio[data-dragging='true'] { background: var(--ws-accent-wash); }
+.waveform-studio[data-dragging='true'] .ws-canvas { border-color: var(--ws-accent); background: var(--ws-accent-wash); }
+
+/* 头部 */
+.waveform-studio .ws-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.waveform-studio .ws-title { min-width: 0; }
+.waveform-studio .ws-title h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -.2px;
+}
+.waveform-studio .ws-title p {
+  margin: 3px 0 0;
+  color: var(--ws-muted);
+  font-size: 11.5px;
+}
+.waveform-studio .ws-actions { display: flex; gap: 8px; margin-left: auto; }
+.waveform-studio .ws-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ws-border-strong);
+  border-radius: 8px;
+  background: var(--ws-surface);
+  color: var(--ws-ink-soft);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.waveform-studio .ws-btn:hover:not(:disabled) { border-color: var(--ws-accent); color: var(--ws-accent-deep); }
+.waveform-studio .ws-btn:disabled { opacity: .45; cursor: default; }
+.waveform-studio .ws-btn.primary {
+  border-color: var(--ws-accent);
+  background: var(--ws-accent);
+  color: #fff;
+  font-weight: 600;
+}
+.waveform-studio .ws-btn.primary:hover:not(:disabled) { background: var(--ws-accent-deep); border-color: var(--ws-accent-deep); color: #fff; }
+
+/* 提示条 */
+.waveform-studio .ws-error,
+.waveform-studio .ws-notice {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.waveform-studio .ws-error { background: var(--ws-red-bg); color: var(--ws-red); }
+.waveform-studio .ws-notice { background: var(--ws-surface-2); color: var(--ws-ink-soft); }
+
+/* 主体：左列 + 证据面板 */
+.waveform-studio .ws-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 12px;
+}
+.waveform-studio .ws-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--ws-border);
+  border-radius: 12px;
+  background: var(--ws-surface);
+  overflow: hidden;
+}
+
+/* 文件信息条 */
+.waveform-studio .ws-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--ws-border);
+  color: var(--ws-muted);
+  font-size: 11.5px;
+}
+.waveform-studio .ws-meta b { color: var(--ws-ink); font-weight: 600; }
+.waveform-studio .ws-meta label { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.waveform-studio .ws-meta select {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--ws-border);
+  border-radius: 6px;
+  background: var(--ws-surface);
+  color: var(--ws-ink-soft);
+  font-size: 11.5px;
+}
+
+/* 波形画布 */
+.waveform-studio .ws-canvas {
+  position: relative;
+  padding: 8px 10px 0;
+  border-bottom: 1px solid var(--ws-border);
+  min-height: 220px;
+}
+.waveform-studio .ws-canvas svg {
+  width: 100%;
+  height: 264px;
+  color: var(--ws-faint);
+}
+.waveform-studio .ws-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--ws-muted);
+  text-align: center;
+  padding: 20px;
+}
+.waveform-studio .ws-empty svg { width: 26px; height: 26px; color: var(--ws-faint); }
+.waveform-studio .ws-empty b { color: var(--ws-ink-soft); font-size: 13px; }
+.waveform-studio .ws-empty span { font-size: 11.5px; }
+
+/* 事件列表 */
+.waveform-studio .ws-list-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ws-border);
+  background: var(--ws-surface-2);
+}
+.waveform-studio .ws-list-head h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .05em; color: var(--ws-muted); }
+.waveform-studio .ws-list-head span { margin-left: auto; color: var(--ws-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.waveform-studio .ws-list { flex: 1; min-height: 80px; overflow: auto; }
+.waveform-studio .ws-list-empty { margin: 0; padding: 18px 14px; color: var(--ws-faint); font-size: 11.5px; }
+.waveform-studio .ws-event {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--ws-border);
+  background: transparent;
+  text-align: left;
+  color: var(--ws-ink-soft);
+}
+.waveform-studio .ws-event:hover { background: var(--ws-surface-2); }
+.waveform-studio .ws-event[aria-selected='true'] {
+  background: var(--ws-accent-wash);
+  box-shadow: inset 3px 0 0 var(--ws-accent);
+}
+.waveform-studio .ws-event-time { font-family: Consolas, monospace; font-size: 11px; color: var(--ws-muted); white-space: nowrap; }
+.waveform-studio .ws-event-type { font-size: 12.5px; color: var(--ws-ink); font-weight: 500; }
+.waveform-studio .ws-event-dur { font-family: Consolas, monospace; font-size: 11px; color: var(--ws-muted); white-space: nowrap; }
+
+.waveform-studio .ws-warn {
+  margin: 0;
+  padding: 10px 14px 12px 30px;
+  border-top: 1px solid var(--ws-border);
+  background: var(--ws-surface-2);
+  color: var(--ws-faint);
+  font-size: 10.5px;
+  line-height: 1.7;
+}
+
+/* 证据面板 */
+.waveform-studio .ws-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--ws-border);
+  border-radius: 12px;
+  background: var(--ws-surface);
+}
+.waveform-studio .ws-panel-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 20px;
+  text-align: center;
+  color: var(--ws-faint);
+}
+.waveform-studio .ws-panel-empty b { color: var(--ws-ink-soft); font-size: 12.5px; }
+.waveform-studio .ws-panel-empty span { max-width: 230px; font-size: 11px; line-height: 1.6; }
+.waveform-studio .ws-panel-head { padding: 13px 14px 11px; border-bottom: 1px solid var(--ws-border); }
+.waveform-studio .ws-panel-head h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.waveform-studio .ws-panel-head p { margin: 3px 0 0; color: var(--ws-faint); font-size: 10.5px; font-family: Consolas, monospace; }
+.waveform-studio .ws-kv { margin: 0; padding: 12px 14px; display: grid; gap: 6px; }
+.waveform-studio .ws-kv > div { display: flex; gap: 10px; font-size: 11.5px; }
+.waveform-studio .ws-kv dt { flex: none; width: 84px; color: var(--ws-muted); }
+.waveform-studio .ws-kv dd { margin: 0; min-width: 0; color: var(--ws-ink-soft); font-variant-numeric: tabular-nums; word-break: break-word; }
+.waveform-studio .ws-group { padding: 11px 14px; border-top: 1px solid var(--ws-border); }
+.waveform-studio .ws-group h3 {
+  margin: 0 0 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  color: var(--ws-faint);
+}
+.waveform-studio .ws-group .ws-kv { padding: 0; }
+.waveform-studio .ws-note { margin: 0; color: var(--ws-ink-soft); font-size: 11px; line-height: 1.65; }
+.waveform-studio .ws-muted { margin: 0; color: var(--ws-faint); font-size: 11px; }
+.waveform-studio .ws-foot {
+  margin: auto 0 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--ws-border);
+  background: var(--ws-surface-2);
+  color: var(--ws-faint);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+/* 响应式：窄屏证据面板收到下方 */
+@media (max-width: 1080px) {
+  .waveform-studio .ws-body { grid-template-columns: minmax(0, 1fr); }
+  .waveform-studio .ws-panel { max-height: 46vh; }
+}
