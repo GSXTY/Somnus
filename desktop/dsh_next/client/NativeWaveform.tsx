@@ -59,6 +59,18 @@ export function NativeWaveform({ active }: { active: boolean }) {
       :host {display:block;min-width:0;--text:var(--dsw-alias-label-primary);--muted:var(--dsw-alias-label-secondary);--border:var(--dsw-alias-border-l1);--primary:var(--dsw-alias-brand-primary);--bg:var(--dsw-alias-bg-base);--hover:var(--dsw-alias-bg-layer-2);--selected:var(--dsw-alias-interactive-bg-active)}
       .events-page {background:var(--dsw-alias-bg-base);color:var(--text)}
       .events-page .wave-wrap {position:relative}
+      .events-page .results-switch-row,
+      .events-page section:has(#scan-profile),
+      .events-page section:has(#scan-result),
+      .events-page section:has(#scan-all),
+      .events-page details:has(#scan-profile),
+      .events-page #event-panel,
+      .events-page #event-panel-backdrop,
+      .events-page #external-tools,
+      .events-page #feedback-run,
+      .events-page #import-events,
+      .events-page #scan-history-dialog,
+      .events-page #duplicate-scan-dialog {display:none!important}
       .events-page .somnus-wave-overlay {position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:5}
       .events-page.analysis-embedded {position:relative!important}
       .events-page.analysis-embedded .channel-sidebar {position:absolute!important;inset:0 auto 0 0!important;width:186px!important;height:100%!important;max-height:none!important;grid-column:auto!important;grid-row:auto!important;border-radius:0!important}
@@ -145,20 +157,10 @@ export function NativeWaveform({ active }: { active: boolean }) {
     /* Detector 事件叠加层：页面自己负责绘制；这里只按它暴露的视口画事件框。
      * 映射与页面一致：左边距 68，右边距 16（见 viewer.js 的 pointer()）。 */
     /* 只保留画图能力：移除内置的筛查/事件/历史/反馈面板与外部事件导入。 */
-    const stripDetectionUi = () => {
-      const selectors = [
-        '#scan-profile', '#scan-result', '#event-panel', '#external-tools',
-        '#feedback-run', '#import-events', '#scan-history-dialog', '#duplicate-scan-dialog',
-      ]
-      for (const selector of selectors) {
-        const node = body.querySelector(selector)
-        const host = node?.closest('section, aside')
-        if (host && host !== body) host.remove()
-        else node?.remove()
-      }
-      body.querySelectorAll('.results-switch-row').forEach(node => node.remove())
-    }
-    stripDetectionUi()
+    /* 只保留画图：把内置筛查/事件面板等用样式隐藏（不删节点，避免页面脚本取空）。
+     * 同时加 event-panel-collapsed，让工作区变成两栏、波形占满宽度。 */
+    body.classList.add('event-panel-collapsed')
+
 
     let lastKey = ''
     const paintOverlay = () => {

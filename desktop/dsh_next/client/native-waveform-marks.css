@@ -1,27 +1,47 @@
-/* Detector 事件叠加工具条（配合 NativeWaveform 的叠加层） */
+/* 只留画图：工具带 + 紧凑布局 */
 .somnus-waveform-marks {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border: 1px solid var(--dsw-alias-border-l1, #dfede5);
   border-radius: 8px;
-  margin-bottom: 8px;
+  margin: 0 0 6px;
   background: var(--dsw-alias-bg-layer-1, #fff);
   font-size: 12px;
+  box-shadow: 0 1px 3px rgba(23, 58, 46, .06);
 }
 .somnus-waveform-marks-btn {
   display: inline-flex;
   align-items: center;
-  height: 28px;
+  height: 26px;
   padding: 0 10px;
   border: 1px solid var(--dsw-alias-border-l1, #c4dacc);
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-primary, #173a2e);
   font-size: 12px;
   cursor: pointer;
 }
-.somnus-waveform-marks-btn:hover { border-color: var(--dsw-alias-brand-primary, #2f7d6b); }
-.somnus-waveform-marks-note { color: var(--dsw-alias-label-secondary, #4f6a61); }
+.somnus-waveform-marks-btn:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary, #2f7d6b); }
+.somnus-waveform-marks-btn:disabled { opacity: .5; cursor: default; }
+.somnus-waveform-marks-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dsw-alias-label-secondary, #4f6a61);
+}
+.somnus-waveform-marks-note select {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l1, #c4dacc);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+.somnus-native-waveform { min-height: 0; }
