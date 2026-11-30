@@ -3446,8 +3446,6 @@ window.__ModuleLoader__.load({
           hide(body.querySelector(".results-switch-row"));
           hide(body.querySelector("#external-tools"));
           hide(body.querySelector("#scan-result"));
-          const workspace = body.querySelector(".workspace");
-          if (workspace) workspace.style.gridTemplateColumns = "235px minmax(0, 1fr)";
         };
         applyLayout();
         let lastKey = "";

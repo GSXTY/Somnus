@@ -181,8 +181,6 @@ export function NativeWaveform({ active }: { active: boolean }) {
       hide(body.querySelector('.results-switch-row'))
       hide(body.querySelector('#external-tools'))
       hide(body.querySelector('#scan-result'))
-      const workspace = body.querySelector('.workspace') as HTMLElement | null
-      if (workspace) workspace.style.gridTemplateColumns = '235px minmax(0, 1fr)'
     }
     applyLayout()
 
