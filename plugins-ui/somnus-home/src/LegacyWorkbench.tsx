@@ -20,13 +20,11 @@ export function LegacyWorkbench() {
     update()
     return () => observer.disconnect()
   }, [])
-  return <div className="somnus-native-home">
+  return <div className="somnus-native-home" data-ch-dark={dark ? 'true' : undefined}>
     <div className="home-workspace-panel somnus-legacy-home">
       <HomeUpdate data={data} loading={loading} error={error} auto={auto} model={model}
         modelOptions={options} onModelChange={setModel} onAutoChange={setAuto} onReload={reload} />
       {error && <p className="somnus-home-notice" role="alert">{error}</p>}
-      {data?.source.mode === 'unconfigured' && !error &&
-        <p className="somnus-home-notice" role="status">尚未配置数据连接，请在配置中心连接数据库。</p>}
       <HomeDashboard data={data} loading={loading} modelLabel={modelLabel} modelSpecific={model !== 'all'} dark={dark} />
     </div>
   </div>
