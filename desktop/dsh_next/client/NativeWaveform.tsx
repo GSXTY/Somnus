@@ -11,8 +11,12 @@ export function NativeWaveform({ active }: { active: boolean }) {
   const visibility = useRef<(active: boolean) => void>()
   const [error, setError] = useState('')
   const [markStatus, setMarkStatus] = useState('')
+  const [detMode, setDetMode] = useState<'light' | 'fast' | 'deep'>('light')
+  const [detBusy, setDetBusy] = useState(false)
+  const [detState, setDetState] = useState('')
   const marks = useRef<{ start: number; end: number; cause: string; cls: string }[]>([])
   const marksDirty = useRef(true)
+  const runDetectorRef = useRef<() => Promise<void>>()
 
   const loadMarks = async (file: File) => {
     try {
@@ -140,6 +144,22 @@ export function NativeWaveform({ active }: { active: boolean }) {
 
     /* Detector 事件叠加层：页面自己负责绘制；这里只按它暴露的视口画事件框。
      * 映射与页面一致：左边距 68，右边距 16（见 viewer.js 的 pointer()）。 */
+    /* 只保留画图能力：移除内置的筛查/事件/历史/反馈面板与外部事件导入。 */
+    const stripDetectionUi = () => {
+      const selectors = [
+        '#scan-profile', '#scan-result', '#event-panel', '#external-tools',
+        '#feedback-run', '#import-events', '#scan-history-dialog', '#duplicate-scan-dialog',
+      ]
+      for (const selector of selectors) {
+        const node = body.querySelector(selector)
+        const host = node?.closest('section, aside')
+        if (host && host !== body) host.remove()
+        else node?.remove()
+      }
+      body.querySelectorAll('.results-switch-row').forEach(node => node.remove())
+    }
+    stripDetectionUi()
+
     let lastKey = ''
     const paintOverlay = () => {
       const api = (globalThis as unknown as { __somnusWave?: {
@@ -188,11 +208,60 @@ export function NativeWaveform({ active }: { active: boolean }) {
         }
       })
     }
+    const runDetector = async () => {
+      if (detBusy) return
+      setDetBusy(true); setDetState('读取当前记录…')
+      try {
+        const meta = await (await request('/api/meta')).json() as { file_id?: string; name?: string }
+        if (!meta?.file_id) throw new Error('页面里还没有打开 CSV')
+        const raw = await request('/api/current-csv?file_id=' + encodeURIComponent(meta.file_id))
+        const bytes = await new Response(raw as unknown as Blob).arrayBuffer()
+        setDetState('已提交 Detector…')
+        const started = await (await request('/api/expert/runs', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'text/csv',
+            'X-Filename': encodeURIComponent(meta.name || 'recording.csv'),
+            'X-Mode': detMode,
+          },
+          body: bytes,
+        })).json() as { id?: string; error?: string }
+        if (!started?.id) throw new Error(started?.error || '任务创建失败')
+        for (let attempt = 0; attempt < 600; attempt += 1) {
+          await new Promise(resolve => setTimeout(resolve, 1200))
+          const status = await (await request('/api/expert/runs/' + started.id)).json() as {
+            status?: string; elapsed?: number; error?: string
+          }
+          setDetState(`Detector ${status.status === 'running' ? '运行中' : status.status} · ${status.elapsed ?? 0}s`)
+          if (status.status === 'running') continue
+          if (status.status === 'failed') throw new Error(status.error || 'Detector 未能完成')
+          const packet = await (await request('/api/expert/runs/' + started.id + '/events')).json() as {
+            events?: Record<string, string>[]
+          }
+          const parsed = (packet.events ?? []).map(row => {
+            const start = Number(row.start_s), end = Number(row.end_s)
+            if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return undefined
+            return { start, end, cause: row.cause || '', cls: row.duration_class || '' }
+          }).filter((item): item is { start: number; end: number; cause: string; cls: string } => item !== undefined)
+          marks.current = parsed
+          marksDirty.current = true
+          setMarkStatus(`Detector 完成：${parsed.length} 段保留事件`)
+          setDetState('')
+          break
+        }
+      } catch (failure) {
+        setDetState(failure instanceof Error ? failure.message : 'Detector 调用失败')
+      } finally {
+        setDetBusy(false)
+      }
+    }
+
+    runDetectorRef.current = runDetector
     interval(() => { if (visible) paintOverlay() }, 150)
     const observer = new ResizeObserver(() => { if (!abort.signal.aborted) resizes.forEach(listener => listener(new Event('resize'))) })
     observer.observe(container)
     return () => {
-      dispose?.(); abort.abort(); observer.disconnect(); visibility.current = undefined
+      dispose?.(); abort.abort(); observer.disconnect(); visibility.current = undefined; runDetectorRef.current = undefined
       listeners.forEach(remove => remove())
       timeouts.forEach(id => window.clearTimeout(id)); intervals.forEach(id => window.clearInterval(id)); frames.forEach(id => window.cancelAnimationFrame(id))
       urls.forEach(url => URL.revokeObjectURL(url)); shadow.replaceChildren()
@@ -206,6 +275,19 @@ export function NativeWaveform({ active }: { active: boolean }) {
         <input type="file" accept=".csv" hidden
           onChange={event => { const file = event.target.files?.[0]; if (file) void loadMarks(file); event.target.value = '' }} />
       </label>
+      <label className="somnus-waveform-marks-note">检测
+        <select value={detMode} disabled={detBusy}
+          onChange={event => setDetMode(event.target.value as 'light' | 'fast' | 'deep')}>
+          <option value="light">轻量</option>
+          <option value="fast">快速</option>
+          <option value="deep">深度</option>
+        </select>
+      </label>
+      <button type="button" className="somnus-waveform-marks-btn" disabled={detBusy}
+        onClick={() => void runDetectorRef.current?.()}>
+        {detBusy ? 'Detector 运行中…' : '运行 Detector'}
+      </button>
+      {detState && <span className="somnus-waveform-marks-note">{detState}</span>}
       {markStatus && <span className="somnus-waveform-marks-note">{markStatus}</span>}
       {marks.current.length > 0 && <button type="button" className="somnus-waveform-marks-btn"
         onClick={() => { marks.current = []; marksDirty.current = true; setMarkStatus('已清除叠加') }}>清除</button>}

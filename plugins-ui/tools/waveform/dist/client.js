@@ -835,7 +835,7 @@ window.__ModuleLoader__.load({
     `;
 
     // somnus-waveform:D:\VVFLY\SomnusNext\event_detection\viewer.js
-    function mount(document2, window2, fetch2, AnnotationModel, requestAnimationFrame, cancelAnimationFrame, setTimeout, clearTimeout, setInterval, clearInterval, URL2) {
+    function mount(document2, window2, fetch2, AnnotationModel, requestAnimationFrame, cancelAnimationFrame, setTimeout2, clearTimeout, setInterval, clearInterval, URL2) {
       "use strict";
       let meta, view = [0, 1], data = {}, overview = [], selected = [], hover = null;
       let controller, serial = 0, timer, drag = null, overviewDrag = null, raf = 0;
@@ -1189,7 +1189,7 @@ window.__ModuleLoader__.load({
         $("range").textContent = clock(view[0]) + " \u2014 " + clock(view[1]) + " \xB7 " + (view[1] - view[0]).toFixed(1) + " \u79D2";
         scheduleRender();
         clearTimeout(timer);
-        if (!drag) timer = setTimeout(loadWave, delay);
+        if (!drag) timer = setTimeout2(loadWave, delay);
       }
       try {
         globalThis.__somnusWave = {
@@ -2060,7 +2060,7 @@ window.__ModuleLoader__.load({
         overviewImage = null;
         scheduleRender();
         clearTimeout(timer);
-        timer = setTimeout(() => loadWave(true), 150);
+        timer = setTimeout2(() => loadWave(true), 150);
       });
       function eventClock(t) {
         const d = new Date(Date.parse(meta.start.replace(" ", "T")) + Math.round(t * 1e3));
@@ -2401,7 +2401,7 @@ window.__ModuleLoader__.load({
         a.href = url;
         a.download = meta.name.replace(/\.csv$/i, "") + ".events." + kind;
         a.click();
-        setTimeout(() => URL2.revokeObjectURL(url), 1e3);
+        setTimeout2(() => URL2.revokeObjectURL(url), 1e3);
       }
       $("export-events-json").onclick = () => downloadEvents("json");
       $("export-events-csv").onclick = () => downloadEvents("csv");
@@ -2922,7 +2922,7 @@ window.__ModuleLoader__.load({
         a.href = url;
         a.download = meta.name.replace(/\.csv$/i, "") + "." + packet.run_id + "." + suffix + ".json";
         a.click();
-        setTimeout(() => URL2.revokeObjectURL(url), 1e3);
+        setTimeout2(() => URL2.revokeObjectURL(url), 1e3);
       }
       async function exportAutomaticFeedback() {
         if (!meta || !$("feedback-run").value) return error("\u8BF7\u5148\u6267\u884C\u626B\u63CF\u5E76\u9009\u62E9\u626B\u63CF\u6279\u6B21");
@@ -3250,8 +3250,12 @@ window.__ModuleLoader__.load({
       const visibility = (0, import_react.useRef)();
       const [error, setError] = (0, import_react.useState)("");
       const [markStatus, setMarkStatus] = (0, import_react.useState)("");
+      const [detMode, setDetMode] = (0, import_react.useState)("light");
+      const [detBusy, setDetBusy] = (0, import_react.useState)(false);
+      const [detState, setDetState] = (0, import_react.useState)("");
       const marks = (0, import_react.useRef)([]);
       const marksDirty = (0, import_react.useRef)(true);
+      const runDetectorRef = (0, import_react.useRef)();
       const loadMarks = async (file) => {
         try {
           const text = await file.text();
@@ -3411,6 +3415,26 @@ window.__ModuleLoader__.load({
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : "\u65E0\u6CD5\u52A0\u8F7D\u6CE2\u5F62\u5DE5\u5177");
         }
+        const stripDetectionUi = () => {
+          const selectors = [
+            "#scan-profile",
+            "#scan-result",
+            "#event-panel",
+            "#external-tools",
+            "#feedback-run",
+            "#import-events",
+            "#scan-history-dialog",
+            "#duplicate-scan-dialog"
+          ];
+          for (const selector of selectors) {
+            const node = body.querySelector(selector);
+            const host2 = node?.closest("section, aside");
+            if (host2 && host2 !== body) host2.remove();
+            else node?.remove();
+          }
+          body.querySelectorAll(".results-switch-row").forEach((node) => node.remove());
+        };
+        stripDetectionUi();
         let lastKey = "";
         const paintOverlay = () => {
           const api = globalThis.__somnusWave;
@@ -3457,6 +3481,51 @@ window.__ModuleLoader__.load({
             }
           });
         };
+        const runDetector = async () => {
+          if (detBusy) return;
+          setDetBusy(true);
+          setDetState("\u8BFB\u53D6\u5F53\u524D\u8BB0\u5F55\u2026");
+          try {
+            const meta = await (await request("/api/meta")).json();
+            if (!meta?.file_id) throw new Error("\u9875\u9762\u91CC\u8FD8\u6CA1\u6709\u6253\u5F00 CSV");
+            const raw = await request("/api/current-csv?file_id=" + encodeURIComponent(meta.file_id));
+            const bytes = await new Response(raw).arrayBuffer();
+            setDetState("\u5DF2\u63D0\u4EA4 Detector\u2026");
+            const started = await (await request("/api/expert/runs", {
+              method: "POST",
+              headers: {
+                "Content-Type": "text/csv",
+                "X-Filename": encodeURIComponent(meta.name || "recording.csv"),
+                "X-Mode": detMode
+              },
+              body: bytes
+            })).json();
+            if (!started?.id) throw new Error(started?.error || "\u4EFB\u52A1\u521B\u5EFA\u5931\u8D25");
+            for (let attempt = 0; attempt < 600; attempt += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 1200));
+              const status = await (await request("/api/expert/runs/" + started.id)).json();
+              setDetState(`Detector ${status.status === "running" ? "\u8FD0\u884C\u4E2D" : status.status} \xB7 ${status.elapsed ?? 0}s`);
+              if (status.status === "running") continue;
+              if (status.status === "failed") throw new Error(status.error || "Detector \u672A\u80FD\u5B8C\u6210");
+              const packet = await (await request("/api/expert/runs/" + started.id + "/events")).json();
+              const parsed2 = (packet.events ?? []).map((row) => {
+                const start = Number(row.start_s), end = Number(row.end_s);
+                if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return void 0;
+                return { start, end, cause: row.cause || "", cls: row.duration_class || "" };
+              }).filter((item) => item !== void 0);
+              marks.current = parsed2;
+              marksDirty.current = true;
+              setMarkStatus(`Detector \u5B8C\u6210\uFF1A${parsed2.length} \u6BB5\u4FDD\u7559\u4E8B\u4EF6`);
+              setDetState("");
+              break;
+            }
+          } catch (failure) {
+            setDetState(failure instanceof Error ? failure.message : "Detector \u8C03\u7528\u5931\u8D25");
+          } finally {
+            setDetBusy(false);
+          }
+        };
+        runDetectorRef.current = runDetector;
         interval(() => {
           if (visible) paintOverlay();
         }, 150);
@@ -3469,6 +3538,7 @@ window.__ModuleLoader__.load({
           abort.abort();
           observer.disconnect();
           visibility.current = void 0;
+          runDetectorRef.current = void 0;
           listeners.forEach((remove) => remove());
           timeouts.forEach((id) => window.clearTimeout(id));
           intervals.forEach((id) => window.clearInterval(id));
@@ -3492,7 +3562,26 @@ window.__ModuleLoader__.load({
             event.target.value = "";
           }
         }
-      )), markStatus && /* @__PURE__ */ React.createElement("span", { className: "somnus-waveform-marks-note" }, markStatus), marks.current.length > 0 && /* @__PURE__ */ React.createElement(
+      )), /* @__PURE__ */ React.createElement("label", { className: "somnus-waveform-marks-note" }, "\u68C0\u6D4B", /* @__PURE__ */ React.createElement(
+        "select",
+        {
+          value: detMode,
+          disabled: detBusy,
+          onChange: (event) => setDetMode(event.target.value)
+        },
+        /* @__PURE__ */ React.createElement("option", { value: "light" }, "\u8F7B\u91CF"),
+        /* @__PURE__ */ React.createElement("option", { value: "fast" }, "\u5FEB\u901F"),
+        /* @__PURE__ */ React.createElement("option", { value: "deep" }, "\u6DF1\u5EA6")
+      )), /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          type: "button",
+          className: "somnus-waveform-marks-btn",
+          disabled: detBusy,
+          onClick: () => void runDetectorRef.current?.()
+        },
+        detBusy ? "Detector \u8FD0\u884C\u4E2D\u2026" : "\u8FD0\u884C Detector"
+      ), detState && /* @__PURE__ */ React.createElement("span", { className: "somnus-waveform-marks-note" }, detState), markStatus && /* @__PURE__ */ React.createElement("span", { className: "somnus-waveform-marks-note" }, markStatus), marks.current.length > 0 && /* @__PURE__ */ React.createElement(
         "button",
         {
           type: "button",
