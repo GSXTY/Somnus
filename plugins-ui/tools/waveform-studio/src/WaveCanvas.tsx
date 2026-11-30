@@ -116,10 +116,27 @@ export function WaveCanvas({
 
       // 逐像素列：画该列的最小/最大竖条
       ctx.fillStyle = track.color
-      for (const [column, range] of data.perColumn) {
+      const ordered = [...data.perColumn.entries()].sort((a, b) => a[0] - b[0])
+      for (const [column, range] of ordered) {
         const top = scale(range.max)
         const bottom = scale(range.min)
         ctx.fillRect(PAD_LEFT + column, top, 1, Math.max(1, bottom - top))
+      }
+
+      // 再沿每列中点连一条线：某列没有采样时也不会出现缺口。
+      if (ordered.length > 1) {
+        ctx.beginPath()
+        let started = false
+        for (const [column, range] of ordered) {
+          const mid = (scale(range.max) + scale(range.min)) / 2
+          const px = PAD_LEFT + column + 0.5
+          if (started) ctx.lineTo(px, mid)
+          else { ctx.moveTo(px, mid); started = true }
+        }
+        ctx.strokeStyle = track.color
+        ctx.lineWidth = 1.2
+        ctx.lineJoin = 'round'
+        ctx.stroke()
       }
 
       // 通道名

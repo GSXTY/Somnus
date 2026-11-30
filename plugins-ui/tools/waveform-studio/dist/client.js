@@ -316,10 +316,28 @@ window.__ModuleLoader__.load({
             ctx.fillText(Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(1), PAD_LEFT - 6, y);
           }
           ctx.fillStyle = track.color;
-          for (const [column, range] of data.perColumn) {
+          const ordered = [...data.perColumn.entries()].sort((a, b) => a[0] - b[0]);
+          for (const [column, range] of ordered) {
             const top = scale(range.max);
             const bottom = scale(range.min);
             ctx.fillRect(PAD_LEFT + column, top, 1, Math.max(1, bottom - top));
+          }
+          if (ordered.length > 1) {
+            ctx.beginPath();
+            let started = false;
+            for (const [column, range] of ordered) {
+              const mid = (scale(range.max) + scale(range.min)) / 2;
+              const px = PAD_LEFT + column + 0.5;
+              if (started) ctx.lineTo(px, mid);
+              else {
+                ctx.moveTo(px, mid);
+                started = true;
+              }
+            }
+            ctx.strokeStyle = track.color;
+            ctx.lineWidth = 1.2;
+            ctx.lineJoin = "round";
+            ctx.stroke();
           }
           ctx.fillStyle = track.color;
           ctx.textAlign = "right";
