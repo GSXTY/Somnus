@@ -3090,6 +3090,17 @@ window.__ModuleLoader__.load({
         narrow?.addEventListener?.("change", updateChannels);
         updateChannels();
       }
+      try {
+        globalThis.__somnusWave = {
+          view: () => typeof view !== "undefined" && Array.isArray(view) ? [view[0], view[1]] : null,
+          setView: (a, b) => {
+            if (typeof setView === "function") setView(a, b);
+          },
+          baseSecond: () => typeof baseSecond === "number" ? baseSecond : 0,
+          duration: () => typeof meta !== "undefined" && meta ? meta.raw_duration || meta.duration || 0 : 0
+        };
+      } catch (error2) {
+      }
       return () => {
         rememberFileView();
         controller?.abort();

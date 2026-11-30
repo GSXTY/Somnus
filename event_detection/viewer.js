@@ -758,3 +758,18 @@ if(embeddedAnalysis){
  narrow?.addEventListener?.('change',updateChannels);
  updateChannels();
 }
+
+/* --- Somnus 插件挂载点（只读 + 视图定位，供叠加 Detector 标记） ---
+ * 只暴露当前视口、起始时钟和 setView；不改变页面自身任何行为。
+ * 插件侧用 100ms 轮询比对视口来重画自己的叠加层，因此不需要改 render()。
+ */
+try {
+  globalThis.__somnusWave = {
+    view: () => (typeof view !== 'undefined' && Array.isArray(view) ? [view[0], view[1]] : null),
+    setView: (a, b) => { if (typeof setView === 'function') setView(a, b) },
+    baseSecond: () => (typeof baseSecond === 'number' ? baseSecond : 0),
+    duration: () => (typeof meta !== 'undefined' && meta ? (meta.raw_duration || meta.duration || 0) : 0),
+  }
+} catch (error) {
+  /* 挂载点失败不影响页面本身 */
+}
