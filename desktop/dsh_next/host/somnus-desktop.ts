@@ -119,12 +119,16 @@ export function createSomnusDesktop() {
     const { backendCommand, startBackend } = require(join(modules, 'backend.cjs')) as BackendModule
     const profile = profileControls()
     const token = randomBytes(32).toString('hex')
+    const configuredPort = app.commandLine.getSwitchValue('somnus-backend-port');
+    const port = /^\d{4,5}$/.test(configuredPort) && Number(configuredPort) > 1024 && Number(configuredPort) < 65536
+      ? Number(configuredPort) : undefined;
     const env = {
       ...process.env,
       RESPIRATORY_VIEWER_PROJECT_TOKEN: token,
       SOMNUS_DSH_CONFIGURED_PROVIDERS: '1',
       SOMNUS_DOCUMENTS_DIR: join(profile.active.roamingDir, 'documents'),
       SOMNUS_SHARED_DOCUMENTS_DIR: join(process.resourcesPath, 'shared-documents'),
+      ...(port === undefined ? {} : { SOMNUS_BACKEND_PORT: String(port) }),
       ...profile.environment(),
     }
     const command = backendCommand({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, sourceRoot })

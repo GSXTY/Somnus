@@ -7,7 +7,13 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const APP_ID = 'vvfly-respiratory-viewer';
 const HOST = '127.0.0.1';
-const PREFERRED_PORT = 8765;
+// Allow a second, isolated instance (for example a colleague/demo profile) to
+// run alongside the primary one. Default keeps the historical port unchanged.
+function resolveBackendPort(value) {
+  const port = Number(value);
+  return Number.isInteger(port) && port > 1024 && port < 65536 ? port : 8765;
+}
+const PREFERRED_PORT = resolveBackendPort(process.env.SOMNUS_BACKEND_PORT);
 
 function backendCommand({ packaged, resourcesPath, sourceRoot, platform = process.platform, env = process.env }) {
   if (packaged) {
@@ -151,4 +157,4 @@ function startBackend(command, logFile, { timeoutMs = 45_000, shutdownMs = 8_000
   };
 }
 
-module.exports = { backendCommand, startBackend };
+module.exports = { backendCommand, startBackend, resolveBackendPort };
