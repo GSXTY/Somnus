@@ -276,3 +276,79 @@
   .waveform-studio .ws-body { grid-template-columns: minmax(0, 1fr); }
   .waveform-studio .ws-panel { max-height: 46vh; }
 }
+
+/* Detector 运行状态 / 日志 / 报告 */
+.waveform-studio .ws-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ws-muted);
+  font-size: 11.5px;
+}
+.waveform-studio .ws-mode select {
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--ws-border);
+  border-radius: 7px;
+  background: var(--ws-surface);
+  color: var(--ws-ink-soft);
+  font-size: 11.5px;
+}
+.waveform-studio .ws-run {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ws-surface-3);
+  color: var(--ws-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.waveform-studio .ws-run-done { background: var(--ws-accent-soft); color: var(--ws-accent-deep); }
+.waveform-studio .ws-run-failed { background: var(--ws-red-bg); color: var(--ws-red); }
+
+.waveform-studio .ws-log {
+  border-top: 1px solid var(--ws-border);
+  background: var(--ws-surface-2);
+}
+.waveform-studio .ws-log summary {
+  padding: 8px 14px;
+  cursor: pointer;
+  color: var(--ws-muted);
+  font-size: 11px;
+}
+.waveform-studio .ws-log pre {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 0 14px 12px;
+  color: var(--ws-faint);
+  font: 10.5px/1.6 Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+.waveform-studio .ws-report {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--ws-border);
+  flex-wrap: wrap;
+}
+.waveform-studio .ws-report-hint { color: var(--ws-faint); font-size: 10.5px; }
+.waveform-studio .ws-iframe-box { border-top: 1px solid var(--ws-border); }
+.waveform-studio .ws-iframe-box iframe {
+  width: 100%;
+  height: 520px;
+  border: 0;
+  background: #fff;
+}
+.waveform-studio .ws-iframe-box .ws-report-hint { display: block; padding: 8px 14px; }
+.waveform-studio .ws-flag {
+  margin: 0;
+  padding: 9px 14px;
+  border-top: 1px solid var(--ws-border);
+  background: var(--ws-amber-bg);
+  color: var(--ws-amber);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
