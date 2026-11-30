@@ -451,3 +451,31 @@
   height: 100%;
   pointer-events: none;
 }
+/* 整夜概览条 */
+.waveform-studio .wc-overview {
+  position: relative;
+  flex: none;
+  border-bottom: 1px solid var(--ws-border);
+  background: var(--ws-surface-2);
+}
+.waveform-studio .wc-overview-canvas {
+  display: block;
+  width: 100%;
+  height: 58px;
+  cursor: pointer;
+  touch-action: none;
+}
+.waveform-studio .wc-overview-label {
+  position: absolute;
+  left: 66px;
+  top: 6px;
+  color: var(--ws-faint);
+  font-size: 10px;
+  pointer-events: none;
+}
+
+/* 窗口较窄时自动让出宽度给波形（右侧事件面板收起） */
+@media (max-width: 1280px) {
+  .waveform-studio .ws-panel { display: none; }
+  .waveform-studio .ws-body { grid-template-columns: minmax(0, 1fr); }
+}

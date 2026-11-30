@@ -3,7 +3,7 @@ import {
   COLORS, lowerBound, makeClock, parseMarks, readDataset,
   type Dataset, type Mark,
 } from './csvDataset'
-import { WaveCanvas } from './WaveCanvas'
+import { OverviewStrip, WaveCanvas } from './WaveCanvas'
 
 /**
  * CSV 数据可视化（多通道波形）。
@@ -23,6 +23,26 @@ const AXIS_HEIGHT = 26
 
 const MIN_SPAN = 0.5
 
+/** 每个文件记住上次看的位置（按文件名+时长区分）。 */
+const viewportKey = (name: string, seconds: number) => `somnus-waveview:${name}:${Math.round(seconds)}`
+
+function readViewport(dataset: { name: string; duration: number }): { from: number; to: number } | undefined {
+  try {
+    const raw = window.localStorage.getItem(viewportKey(dataset.name, dataset.duration))
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as { from?: number; to?: number }
+    if (typeof parsed.from !== 'number' || typeof parsed.to !== 'number') return undefined
+    if (!(parsed.to > parsed.from) || parsed.from < 0) return undefined
+    return { from: parsed.from, to: Math.min(dataset.duration, parsed.to) }
+  } catch { return undefined }
+}
+
+function saveViewport(dataset: { name: string; duration: number }, viewport: { from: number; to: number }) {
+  try {
+    window.localStorage.setItem(viewportKey(dataset.name, dataset.duration), JSON.stringify(viewport))
+  } catch { /* 存储不可用时忽略 */ }
+}
+
 const CLASS_LABEL: Record<string, string> = {
   complete: '完整 >10s',
   short: '≤10s 辅助',
@@ -33,6 +53,7 @@ const CLASS_LABEL: Record<string, string> = {
 export function WaveformStudio() {
   const [dataset, setDataset] = useState<Dataset>()
   const [hidden, setHidden] = useState<string[]>([])
+  const [order, setOrder] = useState<string[]>([])
   const [viewport, setViewport] = useState<{ from: number; to: number }>({ from: 0, to: 60 })
   const [marks, setMarks] = useState<Mark[]>([])
   const [markSource, setMarkSource] = useState('')
@@ -64,7 +85,14 @@ export function WaveformStudio() {
 
   const duration = dataset?.duration ?? 0
   const clock = useMemo(() => makeClock(dataset?.start), [dataset?.start])
-  const shown = useMemo(() => (dataset?.tracks ?? []).filter(t => !hidden.includes(t.name)), [dataset, hidden])
+  const shown = useMemo(() => {
+    const tracks = dataset?.tracks ?? []
+    const ordered = order.length
+      ? order.map(name => tracks.find(track => track.name === name)).filter((track): track is NonNullable<typeof track> => Boolean(track))
+      : tracks
+    const rest = tracks.filter(track => !ordered.some(item => item.name === track.name))
+    return [...ordered, ...rest].filter(track => !hidden.includes(track.name))
+  }, [dataset, hidden, order])
 
   const importCsv = useCallback(async (file: File) => {
     setBusy('import'); setError(''); setNotice(''); setMarks([]); setMarkSource(''); setSelected(-1)
@@ -73,7 +101,9 @@ export function WaveformStudio() {
       const data = parsed.dataset
       setDataset(data)
       setHidden([])
-      setViewport({ from: 0, to: data.duration || 60 })
+      setOrder(data.tracks.map(track => track.name))
+      const saved = readViewport(data)
+      setViewport(saved ?? { from: 0, to: data.duration || 60 })
       setNotice(`${data.name} · ${data.duration.toFixed(1)} 秒 · ${data.tracks.length} 个通道 · ${parsed.rows} 行 / ${(parsed.milliseconds / 1000).toFixed(1)} s 解析`)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '解析 CSV 失败')
@@ -185,6 +215,10 @@ export function WaveformStudio() {
     setViewport({ from: Math.max(0, mark.start - margin), to: Math.min(duration, mark.end + margin) })
   }, [duration, marks])
 
+  useEffect(() => {
+    if (dataset) saveViewport(dataset, viewport)
+  }, [dataset, viewport])
+
   const current = selected >= 0 ? marks[selected] : undefined
   const legend = useMemo(() => {
     const counts = new Map<string, number>()
@@ -245,13 +279,38 @@ export function WaveformStudio() {
           {dataset.tracks.map((track, index) => {
             const off = hidden.includes(track.name)
             return <button key={track.name} type="button" className="ws-channel" data-off={off ? 'true' : undefined}
+              draggable
               onClick={() => setHidden(prev => off ? prev.filter(name => name !== track.name) : [...prev, track.name])}
-              title={off ? '点击显示' : '点击隐藏'}>
+              onDragStart={event => { event.dataTransfer.setData('text/plain', track.name); event.dataTransfer.effectAllowed = 'move' }}
+              onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }}
+              onDrop={event => {
+                event.preventDefault()
+                const dragged = event.dataTransfer.getData('text/plain')
+                if (!dragged || dragged === track.name) return
+                setOrder(prev => {
+                  const base = prev.length ? [...prev] : (dataset?.tracks ?? []).map(item => item.name)
+                  const from = base.indexOf(dragged)
+                  const to = base.indexOf(track.name)
+                  if (from < 0 || to < 0) return base
+                  base.splice(from, 1)
+                  base.splice(to, 0, dragged)
+                  return base
+                })
+              }}
+              title={off ? '点击显示；拖动可排序' : '点击隐藏；拖动可排序'}>
               <i style={{ background: COLORS[index % COLORS.length] }} />
               {track.name}
             </button>
           })}
         </div>}
+
+        {dataset && <OverviewStrip dataset={dataset} viewport={viewport}
+          onSeek={center => {
+            const span = viewport.to - viewport.from
+            const half = span / 2
+            const from = Math.max(0, Math.min(duration - span, center - half))
+            setViewport({ from, to: from + span })
+          }} />}
 
         <div className="ws-canvas" ref={canvasRef}>
           {!dataset && <div className="ws-empty">

@@ -476,12 +476,110 @@ window.__ModuleLoader__.load({
         /* @__PURE__ */ React.createElement("canvas", { className: "wc-overlay", ref: overlayRef })
       );
     }
+    function OverviewStrip({ dataset, viewport, onSeek }) {
+      const ref = (0, import_react.useRef)(null);
+      const [width, setWidth] = (0, import_react.useState)(0);
+      const seconds = dataset.duration || 1;
+      (0, import_react.useEffect)(() => {
+        const canvas = ref.current;
+        if (!canvas) return;
+        const measure = () => setWidth(canvas.clientWidth);
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(canvas);
+        return () => observer.disconnect();
+      }, []);
+      (0, import_react.useEffect)(() => {
+        const canvas = ref.current;
+        if (!canvas || !width) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const height = 56;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        const track = dataset.tracks[0];
+        const columns = /* @__PURE__ */ new Map();
+        let min = Infinity;
+        let max = -Infinity;
+        for (let i = 0; i < dataset.times.length; i += Math.max(1, Math.floor(dataset.times.length / (width * 2)))) {
+          const value = track.values[i];
+          if (!Number.isFinite(value)) continue;
+          if (value < min) min = value;
+          if (value > max) max = value;
+          const column = Math.min(width - 1, Math.floor(dataset.times[i] / seconds * width));
+          const slot = columns.get(column);
+          if (slot) {
+            if (value < slot.min) slot.min = value;
+            if (value > slot.max) slot.max = value;
+          } else columns.set(column, { min: value, max: value });
+        }
+        if (!Number.isFinite(min) || !Number.isFinite(max)) return;
+        const pad = (max - min) * 0.08 || 1;
+        min -= pad;
+        max += pad;
+        const scale = (value) => height - 6 - (value - min) / (max - min) * (height - 12);
+        ctx.fillStyle = "rgba(47,125,107,.55)";
+        for (const [column, range] of columns) {
+          const top = scale(range.max);
+          ctx.fillRect(column, top, 1, Math.max(1, scale(range.min) - top));
+        }
+        const left = viewport.from / seconds * width;
+        const right = viewport.to / seconds * width;
+        ctx.fillStyle = "rgba(47,125,107,.16)";
+        ctx.fillRect(left, 0, Math.max(2, right - left), height);
+        ctx.strokeStyle = "#2f7d6b";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(left + 0.5, 0.5, Math.max(2, right - left) - 1, height - 1);
+      }, [dataset, seconds, viewport, width]);
+      const seek = (clientX) => {
+        const rect = ref.current?.getBoundingClientRect();
+        if (!rect) return;
+        const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+        onSeek(ratio * seconds);
+      };
+      return /* @__PURE__ */ React.createElement("div", { className: "wc-overview" }, /* @__PURE__ */ React.createElement(
+        "canvas",
+        {
+          ref,
+          className: "wc-overview-canvas",
+          onPointerDown: (event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            seek(event.clientX);
+          },
+          onPointerMove: (event) => {
+            if (event.buttons === 1) seek(event.clientX);
+          }
+        }
+      ), /* @__PURE__ */ React.createElement("span", { className: "wc-overview-label" }, "\u6574\u6BB5\u6982\u89C8 \xB7 \u70B9\u51FB\u6216\u62D6\u52A8\u5B9A\u4F4D"));
+    }
 
     // src/WaveformStudio.tsx
     var TRACK_HEIGHT2 = 156;
     var TRACK_GAP2 = 18;
     var AXIS_HEIGHT2 = 26;
     var MIN_SPAN = 0.5;
+    var viewportKey = (name, seconds) => `somnus-waveview:${name}:${Math.round(seconds)}`;
+    function readViewport(dataset) {
+      try {
+        const raw = window.localStorage.getItem(viewportKey(dataset.name, dataset.duration));
+        if (!raw) return void 0;
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.from !== "number" || typeof parsed.to !== "number") return void 0;
+        if (!(parsed.to > parsed.from) || parsed.from < 0) return void 0;
+        return { from: parsed.from, to: Math.min(dataset.duration, parsed.to) };
+      } catch {
+        return void 0;
+      }
+    }
+    function saveViewport(dataset, viewport) {
+      try {
+        window.localStorage.setItem(viewportKey(dataset.name, dataset.duration), JSON.stringify(viewport));
+      } catch {
+      }
+    }
     var CLASS_LABEL = {
       complete: "\u5B8C\u6574 >10s",
       short: "\u226410s \u8F85\u52A9",
@@ -490,6 +588,7 @@ window.__ModuleLoader__.load({
     function WaveformStudio() {
       const [dataset, setDataset] = (0, import_react2.useState)();
       const [hidden, setHidden] = (0, import_react2.useState)([]);
+      const [order, setOrder] = (0, import_react2.useState)([]);
       const [viewport, setViewport] = (0, import_react2.useState)({ from: 0, to: 60 });
       const [marks, setMarks] = (0, import_react2.useState)([]);
       const [markSource, setMarkSource] = (0, import_react2.useState)("");
@@ -517,7 +616,12 @@ window.__ModuleLoader__.load({
       }, []);
       const duration = dataset?.duration ?? 0;
       const clock = (0, import_react2.useMemo)(() => makeClock(dataset?.start), [dataset?.start]);
-      const shown = (0, import_react2.useMemo)(() => (dataset?.tracks ?? []).filter((t) => !hidden.includes(t.name)), [dataset, hidden]);
+      const shown = (0, import_react2.useMemo)(() => {
+        const tracks = dataset?.tracks ?? [];
+        const ordered = order.length ? order.map((name) => tracks.find((track) => track.name === name)).filter((track) => Boolean(track)) : tracks;
+        const rest = tracks.filter((track) => !ordered.some((item) => item.name === track.name));
+        return [...ordered, ...rest].filter((track) => !hidden.includes(track.name));
+      }, [dataset, hidden, order]);
       const importCsv = (0, import_react2.useCallback)(async (file) => {
         setBusy("import");
         setError("");
@@ -530,7 +634,9 @@ window.__ModuleLoader__.load({
           const data = parsed.dataset;
           setDataset(data);
           setHidden([]);
-          setViewport({ from: 0, to: data.duration || 60 });
+          setOrder(data.tracks.map((track) => track.name));
+          const saved = readViewport(data);
+          setViewport(saved ?? { from: 0, to: data.duration || 60 });
           setNotice(`${data.name} \xB7 ${data.duration.toFixed(1)} \u79D2 \xB7 ${data.tracks.length} \u4E2A\u901A\u9053 \xB7 ${parsed.rows} \u884C / ${(parsed.milliseconds / 1e3).toFixed(1)} s \u89E3\u6790`);
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : "\u89E3\u6790 CSV \u5931\u8D25");
@@ -665,6 +771,9 @@ window.__ModuleLoader__.load({
         const margin = Math.max(3, (mark.end - mark.start) * 1.5);
         setViewport({ from: Math.max(0, mark.start - margin), to: Math.min(duration, mark.end + margin) });
       }, [duration, marks]);
+      (0, import_react2.useEffect)(() => {
+        if (dataset) saveViewport(dataset, viewport);
+      }, [dataset, viewport]);
       const current = selected >= 0 ? marks[selected] : void 0;
       const legend = (0, import_react2.useMemo)(() => {
         const counts = /* @__PURE__ */ new Map();
@@ -765,13 +874,48 @@ window.__ModuleLoader__.load({
               type: "button",
               className: "ws-channel",
               "data-off": off ? "true" : void 0,
+              draggable: true,
               onClick: () => setHidden((prev) => off ? prev.filter((name) => name !== track.name) : [...prev, track.name]),
-              title: off ? "\u70B9\u51FB\u663E\u793A" : "\u70B9\u51FB\u9690\u85CF"
+              onDragStart: (event) => {
+                event.dataTransfer.setData("text/plain", track.name);
+                event.dataTransfer.effectAllowed = "move";
+              },
+              onDragOver: (event) => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+              },
+              onDrop: (event) => {
+                event.preventDefault();
+                const dragged = event.dataTransfer.getData("text/plain");
+                if (!dragged || dragged === track.name) return;
+                setOrder((prev) => {
+                  const base = prev.length ? [...prev] : (dataset?.tracks ?? []).map((item) => item.name);
+                  const from = base.indexOf(dragged);
+                  const to = base.indexOf(track.name);
+                  if (from < 0 || to < 0) return base;
+                  base.splice(from, 1);
+                  base.splice(to, 0, dragged);
+                  return base;
+                });
+              },
+              title: off ? "\u70B9\u51FB\u663E\u793A\uFF1B\u62D6\u52A8\u53EF\u6392\u5E8F" : "\u70B9\u51FB\u9690\u85CF\uFF1B\u62D6\u52A8\u53EF\u6392\u5E8F"
             },
             /* @__PURE__ */ React.createElement("i", { style: { background: COLORS[index % COLORS.length] } }),
             track.name
           );
-        })), /* @__PURE__ */ React.createElement("div", { className: "ws-canvas", ref: canvasRef }, !dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("path", { d: "M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" })), /* @__PURE__ */ React.createElement("b", null, "\u628A CSV \u62D6\u8FDB\u6765\uFF0C\u6216\u70B9\u300C\u5BFC\u5165 CSV\u300D"), /* @__PURE__ */ React.createElement("span", null, "\u6309\u539F\u59CB\u91C7\u6837\u5168\u5206\u8FA8\u7387\u7ED8\u5236\uFF08\u4E0E Detector \u540C\u4E00\u5957\u65F6\u57FA\uFF09\uFF1B\u6EDA\u8F6E\u7F29\u653E\u3001\u62D6\u52A8\u5E73\u79FB")), dataset && shown.length > 0 && /* @__PURE__ */ React.createElement(
+        })), dataset && /* @__PURE__ */ React.createElement(
+          OverviewStrip,
+          {
+            dataset,
+            viewport,
+            onSeek: (center) => {
+              const span = viewport.to - viewport.from;
+              const half = span / 2;
+              const from = Math.max(0, Math.min(duration - span, center - half));
+              setViewport({ from, to: from + span });
+            }
+          }
+        ), /* @__PURE__ */ React.createElement("div", { className: "ws-canvas", ref: canvasRef }, !dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("path", { d: "M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" })), /* @__PURE__ */ React.createElement("b", null, "\u628A CSV \u62D6\u8FDB\u6765\uFF0C\u6216\u70B9\u300C\u5BFC\u5165 CSV\u300D"), /* @__PURE__ */ React.createElement("span", null, "\u6309\u539F\u59CB\u91C7\u6837\u5168\u5206\u8FA8\u7387\u7ED8\u5236\uFF08\u4E0E Detector \u540C\u4E00\u5957\u65F6\u57FA\uFF09\uFF1B\u6EDA\u8F6E\u7F29\u653E\u3001\u62D6\u52A8\u5E73\u79FB")), dataset && shown.length > 0 && /* @__PURE__ */ React.createElement(
           WaveCanvas,
           {
             dataset,
@@ -1258,6 +1402,34 @@ window.__ModuleLoader__.load({
       width: 100%;
       height: 100%;
       pointer-events: none;
+    }
+    /* \u6574\u591C\u6982\u89C8\u6761 */
+    .waveform-studio .wc-overview {
+      position: relative;
+      flex: none;
+      border-bottom: 1px solid var(--ws-border);
+      background: var(--ws-surface-2);
+    }
+    .waveform-studio .wc-overview-canvas {
+      display: block;
+      width: 100%;
+      height: 58px;
+      cursor: pointer;
+      touch-action: none;
+    }
+    .waveform-studio .wc-overview-label {
+      position: absolute;
+      left: 66px;
+      top: 6px;
+      color: var(--ws-faint);
+      font-size: 10px;
+      pointer-events: none;
+    }
+
+    /* \u7A97\u53E3\u8F83\u7A84\u65F6\u81EA\u52A8\u8BA9\u51FA\u5BBD\u5EA6\u7ED9\u6CE2\u5F62\uFF08\u53F3\u4FA7\u4E8B\u4EF6\u9762\u677F\u6536\u8D77\uFF09 */
+    @media (max-width: 1280px) {
+      .waveform-studio .ws-panel { display: none; }
+      .waveform-studio .ws-body { grid-template-columns: minmax(0, 1fr); }
     }`;
 
     // src/entry.tsx

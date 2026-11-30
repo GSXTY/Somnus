@@ -275,3 +275,89 @@ export function WaveCanvas({
     <canvas className="wc-overlay" ref={overlayRef} />
   </div>
 }
+
+
+/**
+ * 整夜概览条（对应内置波形页顶部的 #overview）。
+ * 缩略显示整段包络，框出当前视口；点击/拖动直接定位。
+ */
+export function OverviewStrip({ dataset, viewport, onSeek }: {
+  dataset: Dataset
+  viewport: { from: number; to: number }
+  onSeek: (center: number) => void
+}) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const [width, setWidth] = useState(0)
+  const seconds = dataset.duration || 1
+
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas) return
+    const measure = () => setWidth(canvas.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas || !width) return
+    const dpr = Math.min(window.devicePixelRatio || 1, 3)
+    const height = 56
+    canvas.width = Math.round(width * dpr)
+    canvas.height = Math.round(height * dpr)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, width, height)
+
+    // 整段包络
+    const track = dataset.tracks[0]
+    const columns = new Map<number, { min: number; max: number }>()
+    let min = Infinity
+    let max = -Infinity
+    for (let i = 0; i < dataset.times.length; i += Math.max(1, Math.floor(dataset.times.length / (width * 2)))) {
+      const value = track.values[i]
+      if (!Number.isFinite(value)) continue
+      if (value < min) min = value
+      if (value > max) max = value
+      const column = Math.min(width - 1, Math.floor((dataset.times[i] / seconds) * width))
+      const slot = columns.get(column)
+      if (slot) { if (value < slot.min) slot.min = value; if (value > slot.max) slot.max = value }
+      else columns.set(column, { min: value, max: value })
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return
+    const pad = (max - min) * 0.08 || 1
+    min -= pad; max += pad
+    const scale = (value: number) => height - 6 - ((value - min) / (max - min)) * (height - 12)
+    ctx.fillStyle = 'rgba(47,125,107,.55)'
+    for (const [column, range] of columns) {
+      const top = scale(range.max)
+      ctx.fillRect(column, top, 1, Math.max(1, scale(range.min) - top))
+    }
+
+    // 当前窗口
+    const left = (viewport.from / seconds) * width
+    const right = (viewport.to / seconds) * width
+    ctx.fillStyle = 'rgba(47,125,107,.16)'
+    ctx.fillRect(left, 0, Math.max(2, right - left), height)
+    ctx.strokeStyle = '#2f7d6b'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(left + 0.5, 0.5, Math.max(2, right - left) - 1, height - 1)
+  }, [dataset, seconds, viewport, width])
+
+  const seek = (clientX: number) => {
+    const rect = ref.current?.getBoundingClientRect()
+    if (!rect) return
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+    onSeek(ratio * seconds)
+  }
+
+  return <div className="wc-overview">
+    <canvas ref={ref} className="wc-overview-canvas"
+      onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); seek(event.clientX) }}
+      onPointerMove={event => { if (event.buttons === 1) seek(event.clientX) }} />
+    <span className="wc-overview-label">整段概览 · 点击或拖动定位</span>
+  </div>
+}
