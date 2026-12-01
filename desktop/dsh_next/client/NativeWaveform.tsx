@@ -6,6 +6,12 @@ import eventStyles from '../../../page_design/events.css?somnus-native'
 import mountViewer from '../../../event_detection/viewer.js?somnus-native'
 import annotation from '../../../event_detection/annotation-model.js?somnus-native'
 
+function clock(seconds: number): string {
+  if (!Number.isFinite(seconds)) return '--:--'
+  const total = Math.max(0, Math.floor(seconds))
+  return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0')
+}
+
 export function NativeWaveform({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const visibility = useRef<(active: boolean) => void>()
@@ -14,6 +20,7 @@ export function NativeWaveform({ active }: { active: boolean }) {
   const [detMode, setDetMode] = useState<'light' | 'fast' | 'deep'>('light')
   const [detBusy, setDetBusy] = useState(false)
   const [detState, setDetState] = useState('')
+  const [detEvents, setDetEvents] = useState<{ start: number; end: number; cause: string; cls: string }[]>([])
   const marks = useRef<{ start: number; end: number; cause: string; cls: string }[]>([])
   const marksDirty = useRef(true)
   const runDetectorRef = useRef<() => Promise<void>>()
@@ -317,6 +324,22 @@ export function NativeWaveform({ active }: { active: boolean }) {
       {marks.current.length > 0 && <button type="button" className="somnus-waveform-marks-btn"
         onClick={() => { marks.current = []; marksDirty.current = true; setMarkStatus('已清除叠加') }}>清除</button>}
     </div>
+    {detEvents.length > 0 && <div className="somnus-waveform-events">
+      <span className="somnus-waveform-marks-note">Detector 保留 {detEvents.length} 段：</span>
+      {detEvents.map((item, index) => (
+        <button key={index} type="button" className="somnus-waveform-event"
+          title={item.cause === 'device_associated' ? '伴随设备变化' : undefined}
+          onClick={() => {
+            const api = (globalThis as unknown as { __somnusWave?: { setView?: (a: number, b: number) => void } }).__somnusWave
+            const margin = Math.max(5, (item.end - item.start) * 1.5)
+            api?.setView?.(Math.max(0, item.start - margin), item.end + margin)
+          }}>
+          {clock(item.start)}–{clock(item.end)} · {(item.end - item.start).toFixed(1)}s
+          {item.cls ? ' · ' + item.cls : ''}
+          {item.cause === 'device_associated' ? ' · 设备相关' : ''}
+        </button>
+      ))}
+    </div>}
     {error && <p role="alert">{error}</p>}
     <div ref={host} className="somnus-native-waveform" />
   </>

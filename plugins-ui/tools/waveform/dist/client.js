@@ -1154,7 +1154,7 @@ window.__ModuleLoader__.load({
       function error(e) {
         $("error").textContent = e.message || String(e);
       }
-      function clock(t) {
+      function clock2(t) {
         let s = (Math.floor(baseSecond + t) % 86400 + 86400) % 86400;
         const text = [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((x) => String(x).padStart(2, "0")).join(":");
         return view[1] - view[0] <= 10 ? text + "." + String(Math.floor((t % 1 + 1) % 1 * 1e3)).padStart(3, "0") : text;
@@ -1186,7 +1186,7 @@ window.__ModuleLoader__.load({
         if (!meta) return;
         view = bound(a, b);
         hover = null;
-        $("range").textContent = clock(view[0]) + " \u2014 " + clock(view[1]) + " \xB7 " + (view[1] - view[0]).toFixed(1) + " \u79D2";
+        $("range").textContent = clock2(view[0]) + " \u2014 " + clock2(view[1]) + " \xB7 " + (view[1] - view[0]).toFixed(1) + " \u79D2";
         scheduleRender();
         clearTimeout(timer);
         if (!drag) timer = setTimeout2(loadWave, delay);
@@ -1300,7 +1300,7 @@ window.__ModuleLoader__.load({
             ctx.fillText((max - i * (max - min) / 4).toFixed(1), 5, y + 4);
           }
           for (let i = 0; i < 6; i++) {
-            const x = L + i * pw / 5, label = clock(range[0] + i * (range[1] - range[0]) / 5), width = ctx.measureText(label).width;
+            const x = L + i * pw / 5, label = clock2(range[0] + i * (range[1] - range[0]) / 5), width = ctx.measureText(label).width;
             ctx.fillText(label, Math.max(0, Math.min(w - width - 4, x - width / 2)), h - 7);
           }
         }
@@ -1514,7 +1514,7 @@ window.__ModuleLoader__.load({
             if (index > 0 && Math.abs(pts[index - 1][0] - hover) < Math.abs(pts[index][0] - hover)) index--;
             const p = pts[index];
             if (p && p[0] >= view[0] && p[0] <= view[1]) {
-              const suffix = " " + (p[1] ?? "\u7F3A\u5931") + " \xB7 " + clock(p[0]) + " \xB7 #" + (p[2] + 1).toLocaleString(), unit = meta.channel_units?.[name];
+              const suffix = " " + (p[1] ?? "\u7F3A\u5931") + " \xB7 " + clock2(p[0]) + " \xB7 #" + (p[2] + 1).toLocaleString(), unit = meta.channel_units?.[name];
               text.textContent = displayText(name) + (unit ? " [" + unit + "]" : "") + suffix;
               slot.title = channelLabel(name) + suffix;
             } else {
@@ -3245,6 +3245,11 @@ window.__ModuleLoader__.load({
     var annotation_model_default = module2.exports;
 
     // ../../../desktop/dsh_next/client/NativeWaveform.tsx
+    function clock(seconds) {
+      if (!Number.isFinite(seconds)) return "--:--";
+      const total = Math.max(0, Math.floor(seconds));
+      return String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0");
+    }
     function NativeWaveform({ active }) {
       const host = (0, import_react.useRef)(null);
       const visibility = (0, import_react.useRef)();
@@ -3253,6 +3258,7 @@ window.__ModuleLoader__.load({
       const [detMode, setDetMode] = (0, import_react.useState)("light");
       const [detBusy, setDetBusy] = (0, import_react.useState)(false);
       const [detState, setDetState] = (0, import_react.useState)("");
+      const [detEvents, setDetEvents] = (0, import_react.useState)([]);
       const marks = (0, import_react.useRef)([]);
       const marksDirty = (0, import_react.useRef)(true);
       const runDetectorRef = (0, import_react.useRef)();
@@ -3609,14 +3615,35 @@ window.__ModuleLoader__.load({
           }
         },
         "\u6E05\u9664"
-      )), error && /* @__PURE__ */ React.createElement("p", { role: "alert" }, error), /* @__PURE__ */ React.createElement("div", { ref: host, className: "somnus-native-waveform" }));
+      )), detEvents.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "somnus-waveform-events" }, /* @__PURE__ */ React.createElement("span", { className: "somnus-waveform-marks-note" }, "Detector \u4FDD\u7559 ", detEvents.length, " \u6BB5\uFF1A"), detEvents.map((item, index) => /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          key: index,
+          type: "button",
+          className: "somnus-waveform-event",
+          title: item.cause === "device_associated" ? "\u4F34\u968F\u8BBE\u5907\u53D8\u5316" : void 0,
+          onClick: () => {
+            const api = globalThis.__somnusWave;
+            const margin = Math.max(5, (item.end - item.start) * 1.5);
+            api?.setView?.(Math.max(0, item.start - margin), item.end + margin);
+          }
+        },
+        clock(item.start),
+        "\u2013",
+        clock(item.end),
+        " \xB7 ",
+        (item.end - item.start).toFixed(1),
+        "s",
+        item.cls ? " \xB7 " + item.cls : "",
+        item.cause === "device_associated" ? " \xB7 \u8BBE\u5907\u76F8\u5173" : ""
+      ))), error && /* @__PURE__ */ React.createElement("p", { role: "alert" }, error), /* @__PURE__ */ React.createElement("div", { ref: host, className: "somnus-native-waveform" }));
     }
 
     // ../../../desktop/dsh_next/client/native-tools.css
     var native_tools_default = ".somnus-native-tools {\n  box-sizing: border-box;\n  height: 100%;\n  min-height: 0;\n  overflow: auto;\n  padding: 24px;\n  padding-inline-start: max(24px, var(--dsh-frame-leading-clearance, 0px));\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-bg-base);\n  font: inherit;\n  --shell-bg: var(--dsw-alias-bg-base);\n  --shell-surface: var(--dsw-alias-bg-layer-1);\n  --shell-line: var(--dsw-alias-border-l1);\n  --shell-ink: var(--dsw-alias-label-primary);\n  --shell-muted: var(--dsw-alias-label-secondary);\n  --shell-accent: var(--dsw-alias-brand-primary);\n  --shell-selected: var(--dsw-alias-interactive-bg-active);\n}\n\n.somnus-native-tools [hidden] { display: none !important; }\n.somnus-native-tools :focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }\n\n/* heading */\n.somnus-tools-heading {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  flex-wrap: wrap;\n  gap: 12px 16px;\n  margin-bottom: 18px;\n}\n\n.somnus-tools-heading h1 { margin: 0; font-size: 24px; font-weight: 600; }\n\n.somnus-tools-heading p {\n  margin: 4px 0 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12.5px;\n}\n\n.somnus-tools-heading-actions {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n}\n\n.somnus-tools-back {\n  min-height: 32px;\n  padding: 6px 12px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 9px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12.5px;\n  cursor: pointer;\n}\n\n.somnus-tools-back:hover { background: var(--dsw-alias-interactive-bg-hover); }\n\n.somnus-tools-search {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  min-width: 250px;\n  height: 34px;\n  padding: 0 11px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 9px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.somnus-tools-search input {\n  width: 100%;\n  min-width: 0;\n  border: 0;\n  outline: none;\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12.5px;\n}\n\n/* tool grid */\n.somnus-tools-grid {\n  display: grid;\n  grid-template-columns: repeat(3, minmax(0, 1fr));\n  gap: 14px;\n}\n\n.somnus-native-tools .somnus-tool-card {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  padding: 18px;\n  border: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 14px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: inherit;\n  font: inherit;\n  text-align: start;\n  text-decoration: none;\n  cursor: pointer;\n  transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease, opacity .18s ease;\n}\n\n.somnus-native-tools .somnus-tool-card:hover {\n  border-color: var(--dsw-alias-brand-primary);\n  transform: translateY(-1px);\n  box-shadow: 0 8px 22px color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);\n}\n\n.somnus-tool-tile {\n  display: grid;\n  place-items: center;\n  width: 38px;\n  height: 38px;\n  margin-bottom: 2px;\n  border-radius: 11px;\n  background: var(--dsw-alias-interactive-bg-active);\n  color: var(--dsw-alias-brand-primary);\n}\n\n.somnus-tool-tile svg {\n  width: 20px;\n  height: 20px;\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 1.7;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n}\n\n.somnus-tool-name {\n  color: var(--dsw-alias-label-primary);\n  font-size: 14.5px;\n  font-weight: 650;\n}\n\n.somnus-tool-hint {\n  min-height: 38px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12.5px;\n  line-height: 1.6;\n}\n\n.somnus-tool-meta {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin-top: auto;\n  padding-top: 4px;\n}\n\n.somnus-tool-tag {\n  display: inline-flex;\n  padding: 1px 7px;\n  border-radius: 6px;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n}\n\n.somnus-tool-reason {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11.5px;\n  line-height: 1.55;\n}\n\n.somnus-tool-open {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-top: 6px;\n  padding-top: 10px;\n  border-top: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-brand-primary);\n  font-size: 12px;\n  font-weight: 600;\n}\n\n/* not ready: desaturate but keep the card openable for configuration */\n.somnus-native-tools .somnus-tool-card[data-state=blocked] {\n  opacity: .75;\n  filter: saturate(.55);\n}\n\n.somnus-native-tools .somnus-tool-card[data-state=blocked]:hover {\n  opacity: 1;\n  transform: none;\n  border-color: var(--dsw-alias-border-l2);\n  box-shadow: none;\n}\n\n.somnus-native-tools .somnus-tool-card[data-state=blocked] .somnus-tool-open {\n  color: var(--dsw-alias-label-secondary);\n  font-weight: 500;\n}\n\n/* alerts and empty states */\n.somnus-tools-alert {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  margin: 0 0 14px;\n  padding: 10px 12px;\n  border: 1px solid var(--dsw-alias-state-error-primary);\n  border-radius: 9px;\n  color: var(--dsw-alias-state-error-primary);\n  font-size: 12.5px;\n}\n\n.somnus-tools-alert button {\n  min-height: 26px;\n  padding: 2px 8px;\n  border: 1px solid currentColor;\n  border-radius: 6px;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.somnus-tools-empty {\n  padding: 46px 20px;\n  border: 1px dashed var(--dsw-alias-border-l2);\n  border-radius: 14px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n  text-align: center;\n}\n\n.somnus-tools-empty h2 {\n  margin: 0 0 6px;\n  color: var(--dsw-alias-label-primary);\n  font-size: 15px;\n  font-weight: 600;\n}\n\n.somnus-tools-empty p {\n  max-width: 560px;\n  margin: 0 auto 14px;\n  font-size: 12.5px;\n  line-height: 1.7;\n}\n\n.somnus-tools-empty button {\n  min-height: 30px;\n  padding: 5px 12px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 8px;\n  background: transparent;\n  color: var(--dsw-alias-brand-primary);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.somnus-tools-status {\n  padding: 32px 12px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  text-align: center;\n}\n\n@media (max-width: 1180px) {\n  .somnus-tools-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n}\n\n@media (max-width: 820px) {\n  .somnus-tools-grid { grid-template-columns: minmax(0, 1fr); }\n  .somnus-tools-heading-actions { width: 100%; }\n  .somnus-tools-search { flex: 1; min-width: 0; }\n}\n\n/* embedded tool surfaces keep the host tokens */\n.somnus-native-tools .sql-page,\n.somnus-native-tools .deep-analysis-page { height: auto; min-width: 0; }\n.somnus-native-tools .sql-layout { min-height: 500px; }\n.somnus-native-tools :is(.sql-panel,.sql-schema,.deep-runtime>div,.deep-file-box,.deep-file-summary,.deep-recent,.deep-recent-head,.deep-config,.deep-artifact,.deep-steps details,.deep-steps pre) { background: var(--dsw-alias-bg-layer-1); border-color: var(--dsw-alias-border-l1); color: var(--dsw-alias-label-primary); }\n.somnus-native-tools :is(.sql-topbar,.sql-result,.sql-schema-head,.sql-topbar-title,.deep-heading h1,.deep-recent-text strong,.deep-file-summary>strong) { color: var(--dsw-alias-label-primary); background: transparent; border-color: var(--dsw-alias-border-l1); }\n.somnus-native-tools :is(.sql-hint,.deep-heading p,.deep-runtime>div>span:first-child,.deep-task-header small,.deep-recent-text small,.deep-input-note,.deep-config p,.deep-file-box>p) { color: var(--dsw-alias-label-secondary); }\n.somnus-native-tools .deep-recent-item { color: inherit; border-color: var(--dsw-alias-border-l1); }\n.somnus-native-tools .deep-recent-item:is(:hover,.active) { background: var(--dsw-alias-interactive-bg-active); }\n.somnus-native-tools .deep-answer { color: var(--dsw-alias-label-primary); }\n.somnus-native-tools .deep-answer :is(th,td,pre,code,blockquote) { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l1); }\n.somnus-native-tools .sql-result { overflow: auto; }\n\n@media (max-width: 600px) { .somnus-native-tools { padding: 16px; } }\n";
 
     // ../../../desktop/dsh_next/client/native-waveform-marks.css
-    var native_waveform_marks_default = "/* \u53EA\u7559\u753B\u56FE\uFF1A\u5DE5\u5177\u5E26 + \u7D27\u51D1\u5E03\u5C40 */\n.somnus-waveform-marks {\n  position: sticky;\n  top: 0;\n  z-index: 20;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1, #dfede5);\n  border-radius: 8px;\n  margin: 0 0 6px;\n  background: var(--dsw-alias-bg-layer-1, #fff);\n  font-size: 12px;\n  box-shadow: 0 1px 3px rgba(23, 58, 46, .06);\n}\n.somnus-waveform-marks-btn {\n  display: inline-flex;\n  align-items: center;\n  height: 26px;\n  padding: 0 10px;\n  border: 1px solid var(--dsw-alias-border-l1, #c4dacc);\n  border-radius: 6px;\n  background: transparent;\n  color: var(--dsw-alias-label-primary, #173a2e);\n  font-size: 12px;\n  cursor: pointer;\n}\n.somnus-waveform-marks-btn:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary, #2f7d6b); }\n.somnus-waveform-marks-btn:disabled { opacity: .5; cursor: default; }\n.somnus-waveform-marks-note {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  color: var(--dsw-alias-label-secondary, #4f6a61);\n}\n.somnus-waveform-marks-note select {\n  height: 26px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1, #c4dacc);\n  border-radius: 6px;\n  background: transparent;\n  color: inherit;\n  font-size: 12px;\n}\n.somnus-native-waveform { min-height: 0; }";
+    var native_waveform_marks_default = "/* \u53EA\u7559\u753B\u56FE\uFF1A\u5DE5\u5177\u5E26 + \u7D27\u51D1\u5E03\u5C40 */\n.somnus-waveform-marks {\n  position: sticky;\n  top: 0;\n  z-index: 20;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 6px 10px;\n  border: 1px solid var(--dsw-alias-border-l1, #dfede5);\n  border-radius: 8px;\n  margin: 0 0 6px;\n  background: var(--dsw-alias-bg-layer-1, #fff);\n  font-size: 12px;\n  box-shadow: 0 1px 3px rgba(23, 58, 46, .06);\n}\n.somnus-waveform-marks-btn {\n  display: inline-flex;\n  align-items: center;\n  height: 26px;\n  padding: 0 10px;\n  border: 1px solid var(--dsw-alias-border-l1, #c4dacc);\n  border-radius: 6px;\n  background: transparent;\n  color: var(--dsw-alias-label-primary, #173a2e);\n  font-size: 12px;\n  cursor: pointer;\n}\n.somnus-waveform-marks-btn:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary, #2f7d6b); }\n.somnus-waveform-marks-btn:disabled { opacity: .5; cursor: default; }\n.somnus-waveform-marks-note {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  color: var(--dsw-alias-label-secondary, #4f6a61);\n}\n.somnus-waveform-marks-note select {\n  height: 26px;\n  padding: 0 6px;\n  border: 1px solid var(--dsw-alias-border-l1, #c4dacc);\n  border-radius: 6px;\n  background: transparent;\n  color: inherit;\n  font-size: 12px;\n}\n.somnus-native-waveform { min-height: 0; }\n/* Detector \u4E8B\u4EF6\u6E05\u5355\uFF08\u6CE2\u5F62\u5206\u6790\u9875\u9876\u90E8\uFF09 */\n.somnus-waveform-events {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n  padding: 6px 10px;\n  margin: 6px 0 0;\n  border: 1px solid var(--dsw-alias-border-l1, #dfede5);\n  border-radius: 8px;\n  background: var(--dsw-alias-bg-layer-1, #fff);\n}\n.somnus-waveform-event {\n  height: 24px;\n  padding: 0 8px;\n  border: 1px solid var(--dsw-alias-border-l1, #c4dacc);\n  border-radius: 6px;\n  background: transparent;\n  color: var(--dsw-alias-label-primary, #173a2e);\n  font-size: 11px;\n  font-family: Consolas, monospace;\n  cursor: pointer;\n}\n.somnus-waveform-event:hover { border-color: var(--dsw-alias-brand-primary, #2f7d6b); color: var(--dsw-alias-brand-primary, #2f7d6b); }";
 
     // src/entry.tsx
     var PANEL_ID = "plugin-tool-waveform";

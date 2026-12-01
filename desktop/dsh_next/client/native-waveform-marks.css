@@ -45,3 +45,27 @@
   font-size: 12px;
 }
 .somnus-native-waveform { min-height: 0; }
+/* Detector 事件清单（波形分析页顶部） */
+.somnus-waveform-events {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  margin: 6px 0 0;
+  border: 1px solid var(--dsw-alias-border-l1, #dfede5);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+}
+.somnus-waveform-event {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1, #c4dacc);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, #173a2e);
+  font-size: 11px;
+  font-family: Consolas, monospace;
+  cursor: pointer;
+}
+.somnus-waveform-event:hover { border-color: var(--dsw-alias-brand-primary, #2f7d6b); color: var(--dsw-alias-brand-primary, #2f7d6b); }
