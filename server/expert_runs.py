@@ -126,6 +126,9 @@ def start(csv_bytes: bytes, filename: str, mode: str) -> dict[str, Any]:
         raise ValueError('检测模式无效')
     if not csv_bytes:
         raise ValueError('空文件')
+    # 防御：只接受看起来像 CSV 的内容，避免把错误响应写进文件后让 Detector 卡住。
+    if csv_bytes[:2048].count(b'\n') < 1 or len(csv_bytes) < 1024:
+        raise ValueError('收到的内容不像 CSV 文件（请先在页面里打开 CSV）')
     detector = detector_dir()
     if detector is None:
         raise ValueError('找不到 Detector 目录（设置 EXPERT_DETECTOR_DIR）')

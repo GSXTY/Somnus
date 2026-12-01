@@ -246,8 +246,10 @@ export function NativeWaveform({ active }: { active: boolean }) {
       try {
         const meta = await (await request('/api/meta')).json() as { file_id?: string; name?: string }
         if (!meta?.file_id) throw new Error('页面里还没有打开 CSV')
-        const raw = await request('/api/current-csv?file_id=' + encodeURIComponent(meta.file_id))
-        const bytes = await new Response(raw as unknown as Blob).arrayBuffer()
+        const csvReply = await request('/api/current-csv?file_id=' + encodeURIComponent(meta.file_id))
+        const bytes = await csvReply.arrayBuffer()
+        // 防御：拿不到真实 CSV（例如返回了错误 JSON）就不要启动 Detector
+        if (!bytes || bytes.byteLength < 1024) throw new Error('没有取到当前 CSV 内容，请先在页面里打开 CSV')
         setDetState('已提交 Detector…')
         const started = await (await request('/api/expert/runs', {
           method: 'POST',
@@ -262,9 +264,10 @@ export function NativeWaveform({ active }: { active: boolean }) {
         for (let attempt = 0; attempt < 600; attempt += 1) {
           await new Promise(resolve => setTimeout(resolve, 1200))
           const status = await (await request('/api/expert/runs/' + started.id)).json() as {
-            status?: string; elapsed?: number; error?: string
+            status?: string; elapsed?: number; error?: string; log?: string[]
           }
-          setDetState(`Detector ${status.status === 'running' ? '运行中' : status.status} · ${status.elapsed ?? 0}s`)
+          const tail = Array.isArray(status.log) && status.log.length ? String(status.log[status.log.length - 1]).slice(0, 80) : ''
+          setDetState(`Detector ${status.status === 'running' ? '运行中' : status.status} · ${status.elapsed ?? 0}s${tail ? ' · ' + tail : ''}`)
           if (status.status === 'running') continue
           if (status.status === 'failed') throw new Error(status.error || 'Detector 未能完成')
           const packet = await (await request('/api/expert/runs/' + started.id + '/events')).json() as {

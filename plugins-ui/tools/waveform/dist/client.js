@@ -3507,8 +3507,9 @@ window.__ModuleLoader__.load({
           try {
             const meta = await (await request("/api/meta")).json();
             if (!meta?.file_id) throw new Error("\u9875\u9762\u91CC\u8FD8\u6CA1\u6709\u6253\u5F00 CSV");
-            const raw = await request("/api/current-csv?file_id=" + encodeURIComponent(meta.file_id));
-            const bytes = await new Response(raw).arrayBuffer();
+            const csvReply = await request("/api/current-csv?file_id=" + encodeURIComponent(meta.file_id));
+            const bytes = await csvReply.arrayBuffer();
+            if (!bytes || bytes.byteLength < 1024) throw new Error("\u6CA1\u6709\u53D6\u5230\u5F53\u524D CSV \u5185\u5BB9\uFF0C\u8BF7\u5148\u5728\u9875\u9762\u91CC\u6253\u5F00 CSV");
             setDetState("\u5DF2\u63D0\u4EA4 Detector\u2026");
             const started = await (await request("/api/expert/runs", {
               method: "POST",
@@ -3523,7 +3524,8 @@ window.__ModuleLoader__.load({
             for (let attempt = 0; attempt < 600; attempt += 1) {
               await new Promise((resolve) => setTimeout(resolve, 1200));
               const status = await (await request("/api/expert/runs/" + started.id)).json();
-              setDetState(`Detector ${status.status === "running" ? "\u8FD0\u884C\u4E2D" : status.status} \xB7 ${status.elapsed ?? 0}s`);
+              const tail = Array.isArray(status.log) && status.log.length ? String(status.log[status.log.length - 1]).slice(0, 80) : "";
+              setDetState(`Detector ${status.status === "running" ? "\u8FD0\u884C\u4E2D" : status.status} \xB7 ${status.elapsed ?? 0}s${tail ? " \xB7 " + tail : ""}`);
               if (status.status === "running") continue;
               if (status.status === "failed") throw new Error(status.error || "Detector \u672A\u80FD\u5B8C\u6210");
               const packet = await (await request("/api/expert/runs/" + started.id + "/events")).json();
