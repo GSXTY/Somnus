@@ -102,14 +102,21 @@ def _publish(run: Run) -> None:
         run.report = found[-1]
 
 
-def _pump(run: Run, process: subprocess.Popen[str]) -> None:
-    assert process.stdout is not None
+def _pump(run: Run, process: subprocess.Popen[str], log_path: Path) -> None:
+    """等待进程并把日志尾行同步到任务状态。
+
+    stdout/stderr 直接写文件，不走管道：Detector 在长录制上会连续输出阶段行，
+    管道 + CREATE_NO_WINDOW 的组合曾让子进程停在启动阶段（CPU 不增长）。
+    """
     try:
-        for line in process.stdout:
-            run.log(line)
-    finally:
-        process.stdout.close()
         code = process.wait()
+    finally:
+        if log_path.is_file():
+            try:
+                for line in log_path.read_text(encoding='utf-8', errors='replace').splitlines():
+                    run.log(line)
+            except OSError:
+                pass
         run.finished = time.time()
         _publish(run)
         if code == 0 and run.report is not None:
@@ -117,7 +124,7 @@ def _pump(run: Run, process: subprocess.Popen[str]) -> None:
         else:
             run.status = 'failed'
             if not run.error:
-                run.error = 'Detector 未能完成（见日志末尾）'
+                run.error = 'Detector 未能完成（见任务目录里的 detector.log）'
 
 
 def start(csv_bytes: bytes, filename: str, mode: str) -> dict[str, Any]:
@@ -152,22 +159,28 @@ def start(csv_bytes: bytes, filename: str, mode: str) -> dict[str, Any]:
         'PYTHONUTF8': '1',
     }
     creation = 0x00000008 if os.name == 'nt' else 0  # CREATE_NO_WINDOW
+    log_path = directory / 'detector.log'
+    log_file = log_path.open('w', encoding='utf-8')
     try:
         process = subprocess.Popen(
             [python, str(detector / 'run_cli.py'), str(csv_path), '--mode', mode],
-            cwd=str(detector), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding='utf-8', errors='replace', bufsize=1,
+            cwd=str(detector), env=env, stdout=log_file, stderr=subprocess.STDOUT,
             creationflags=creation,
         )
     except OSError as error:
+        log_file.close()
         run.status = 'failed'
         run.error = f'无法启动 Detector：{error}'
         run.finished = time.time()
         with _lock:
             _runs[run.id] = run
         return run.snapshot()
+    finally:
+        # 子进程持有写句柄；父进程的句柄可以立刻关闭。
+        log_file.close()
 
-    threading.Thread(target=_pump, args=(run, process), daemon=True, name=f'expert-{run.id}').start()
+    threading.Thread(target=_pump, args=(run, process, log_path), daemon=True,
+                     name=f'expert-{run.id}').start()
     with _lock:
         _runs[run.id] = run
     return run.snapshot()
