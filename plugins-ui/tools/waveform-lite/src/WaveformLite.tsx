@@ -118,9 +118,26 @@ export function WaveformLite({ active }: { active: boolean }) {
       if (key === 'revokeObjectURL') return (url: string) => { urls.delete(url); URL.revokeObjectURL(url) }
       return Reflect.get(target, key)
     } })
+    /* 只保留原始 CSV 列：元信息里 200 多个派生通道（动态/优化/多特征/患者流量 v4 系列
+     * 的强度、参考、门限、剩余比例等）是各算法的调试曲线，看图时用不到。
+     * 这里在请求层过滤 /api/meta 的 channels，页面就只看到真实列。 */
+    const DERIVED = /补偿|差压|试验|极差|鲁棒|系列|参考|门限|剩余|强度|背景估计|噪声|复核|下降百分比|动态|优化|多特征|患者流量|公司/
+    const filterMeta = async (response: Response): Promise<Response> => {
+      if (!response.ok) return response
+      try {
+        const data = await response.clone().json() as { channels?: unknown }
+        if (!Array.isArray(data.channels)) return response
+        const kept = data.channels.filter(name => typeof name === 'string' && !DERIVED.test(name))
+        if (kept.length === data.channels.length) return response
+        data.channels = kept
+        return new Response(JSON.stringify(data), { status: response.status, headers: response.headers })
+      } catch {
+        return response
+      }
+    }
     const request = (path: string, init: RequestInit = {}) => nativeFetch(path, {
       ...init, signal: init.signal ? AbortSignal.any([abort.signal, init.signal]) : abort.signal,
-    })
+    }).then(response => (path.startsWith('/api/meta') ? filterMeta(response) : response))
     let dispose: (() => void) | undefined
     try {
       dispose = mountViewer(localDocument, localWindow, request, annotation.AnnotationModel,

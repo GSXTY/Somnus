@@ -3372,10 +3372,24 @@ window.__ModuleLoader__.load({
           };
           return Reflect.get(target, key);
         } });
+        const DERIVED = /补偿|差压|试验|极差|鲁棒|系列|参考|门限|剩余|强度|背景估计|噪声|复核|下降百分比|动态|优化|多特征|患者流量|公司/;
+        const filterMeta = async (response) => {
+          if (!response.ok) return response;
+          try {
+            const data = await response.clone().json();
+            if (!Array.isArray(data.channels)) return response;
+            const kept = data.channels.filter((name) => typeof name === "string" && !DERIVED.test(name));
+            if (kept.length === data.channels.length) return response;
+            data.channels = kept;
+            return new Response(JSON.stringify(data), { status: response.status, headers: response.headers });
+          } catch {
+            return response;
+          }
+        };
         const request = (path, init = {}) => nativeFetch(path, {
           ...init,
           signal: init.signal ? AbortSignal.any([abort.signal, init.signal]) : abort.signal
-        });
+        }).then((response) => path.startsWith("/api/meta") ? filterMeta(response) : response);
         let dispose;
         try {
           dispose = mount(
