@@ -1,0 +1,5 @@
+# Somnus 波形画图工具插件配置层。
+# 必须 insert 一行，否则包不会被装载。
+- insert:
+    - id: somnus-waveform-lite
+      name: '@local/somnus-waveform-lite'

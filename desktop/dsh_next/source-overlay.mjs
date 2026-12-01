@@ -221,7 +221,7 @@ export async function applySomnusBuiltOverlay(unpackedAppDir, { sourceRoot, somn
   // A source-built application carries the same installer plugins as a staged
   // release: the home bundle plus every business tool bundle.
   await mkdir(join(resources, 'bundles'), { recursive: true });
-  const pluginSources = [join(owner, 'plugins-ui/somnus-home'), join(owner, 'plugins-ui/somnus-documents')];
+  const pluginSources = [join(owner, 'plugins-ui/somnus-home'), join(owner, 'plugins-ui/somnus-documents'), join(owner, 'plugins-ui/waveform-lite')];
   const toolDirectories = await readdir(join(owner, 'plugins-ui/tools'), { withFileTypes: true })
     .catch(() => []);
   for (const entry of toolDirectories.filter(item => item.isDirectory()).sort((left, right) => left.name.localeCompare(right.name))) {

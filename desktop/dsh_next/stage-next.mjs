@@ -282,7 +282,7 @@ async function stage(installation, backend, installer) {
   // `plugins-ui/tools/<name>`. Always copy from source so a full stage matches
   // the plugins actually built here, even when the local `app/resources/bundles`
   // copy is stale or missing.
-  const pluginSources = [join(root, 'plugins-ui', 'somnus-home'), join(root, 'plugins-ui', 'somnus-documents')];
+  const pluginSources = [join(root, 'plugins-ui', 'somnus-home'), join(root, 'plugins-ui', 'somnus-documents'), join(root, 'plugins-ui', 'waveform-lite')];
   const toolSources = await readdir(join(root, 'plugins-ui', 'tools'), { withFileTypes: true }).catch(() => []);
   for (const entry of toolSources.filter(item => item.isDirectory()).sort((left, right) => left.name.localeCompare(right.name))) {
     pluginSources.push(join(root, 'plugins-ui', 'tools', entry.name));
