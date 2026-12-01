@@ -277,47 +277,9 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
         except SqlAccessError as exc:
             return JSONResponse({'error': str(exc)}, status_code=400)
 
-    @app.post('/api/expert/runs', tags=['专家检测'])
-    async def expert_start(request: Request):
-        """启动一次 Detector V31 审核（子进程），立即返回任务标识。"""
-        if share_mode():
-            return share_denied()
-        from server import expert_runs
-        from urllib.parse import unquote
-        raw = await request.body()
-        if not raw:
-            return JSONResponse({'error': '请求体为空：请把 CSV 原始字节放在 body 里。'}, status_code=400)
-        filename = unquote(request.headers.get('x-filename', 'recording.csv'))
-        mode = (request.headers.get('x-mode') or 'light').strip().lower()
-        try:
-            return expert_runs.start(raw, filename, mode)
-        except ValueError as exc:
-            return JSONResponse({'error': str(exc)}, status_code=400)
-
-    @app.get('/api/expert/runs/{run_id}', tags=['专家检测'])
-    async def expert_status(run_id: str):
-        from server import expert_runs
-        try:
-            return expert_runs.summary(run_id)
-        except KeyError:
-            return JSONResponse({'error': '任务不存在'}, status_code=404)
-
-    @app.get('/api/expert/runs/{run_id}/events', tags=['专家检测'])
-    async def expert_events(run_id: str):
-        from server import expert_runs
-        try:
-            return {'events': expert_runs.events(run_id)}
-        except KeyError:
-            return JSONResponse({'error': '任务不存在'}, status_code=404)
-
-    @app.get('/api/expert/runs/{run_id}/report', tags=['专家检测'])
-    async def expert_report(run_id: str, name: str = 'comparison.html'):
-        from server import expert_runs
-        try:
-            path, media = expert_runs.report_file(run_id, name)
-        except KeyError:
-            return JSONResponse({'error': '报告不存在'}, status_code=404)
-        return FileResponse(path, media_type=media, filename=None)
+    # 专家检测（Detector V31 侧车）独立模块；不依赖 event_detection。
+    from expert_detection.asgi import create_router as create_expert_router
+    app.include_router(create_expert_router())
 
     from ai_assistant.asgi import create_router
     app.include_router(create_router())

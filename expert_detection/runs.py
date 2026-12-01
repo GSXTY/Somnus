@@ -1,4 +1,4 @@
-"""Run the external Detector V31 CLI and expose its published report.
+"""运行外部 Detector V31 命令并暴露它发布的报告。
 
 设计要点：
   - Somnus 不自带这套算法；用子进程调用 Detector 自己的 ``run_cli.py``，行为与它在
@@ -50,6 +50,55 @@ def runs_root() -> Path:
     return root
 
 
+def list_runs(limit: int = 20) -> list[dict[str, Any]]:
+    """按时间倒序列出任务（内存里的优先，其次是磁盘上的历史目录）。"""
+    seen: set[str] = set()
+    result: list[dict[str, Any]] = []
+    with _lock:
+        live = list(_runs.values())
+    for run in sorted(live, key=lambda item: item.started, reverse=True):
+        seen.add(run.id)
+        result.append(run.snapshot())
+    if len(result) < limit:
+        root = runs_root()
+        for directory in sorted((p for p in root.iterdir() if p.is_dir()), reverse=True):
+            if directory.name in seen:
+                continue
+            csv_files = sorted(directory.glob('*.csv'))
+            saved = sorted(directory.rglob('comparison.html'), key=lambda p: p.stat().st_mtime)
+            result.append({
+                'id': directory.name,
+                'mode': '',
+                'status': 'done' if saved else 'unknown',
+                'elapsed': 0,
+                'file': csv_files[0].name if csv_files else '',
+                'report': bool(saved),
+                'historical': True,
+            })
+            if len(result) >= limit:
+                break
+    return result[:limit]
+
+
+def request_cancel(run_id: str) -> dict[str, Any]:
+    """请求取消：标记后终止子进程（已完成的任务保持原状态）。"""
+    with _lock:
+        run = _runs.get(run_id)
+        process = run.process if run else None
+    if run is None:
+        raise KeyError(run_id)
+    if run.status != 'running':
+        return run.snapshot()
+    run.cancel_requested = True
+    if process is not None and process.poll() is None:
+        try:
+            process.terminate()
+        except OSError:
+            pass
+    run.log('已请求取消')
+    return run.snapshot()
+
+
 def _safe_name(name: str) -> str:
     base = os.path.basename(name or 'recording.csv').strip() or 'recording.csv'
     cleaned = ''.join(ch for ch in base if ch not in '\\/:*?"<>|').strip('. ')
@@ -68,6 +117,8 @@ class Run:
         self.finished: float | None = None
         self.lines: list[str] = []
         self.report: Path | None = None
+        self.process: subprocess.Popen[bytes] | None = None
+        self.cancel_requested = False
 
     def log(self, line: str) -> None:
         text = line.rstrip()
@@ -167,6 +218,7 @@ def start(csv_bytes: bytes, filename: str, mode: str) -> dict[str, Any]:
             cwd=str(detector), env=env, stdout=log_file, stderr=subprocess.STDOUT,
             creationflags=creation,
         )
+        run.process = process
     except OSError as error:
         log_file.close()
         run.status = 'failed'

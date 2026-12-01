@@ -25,7 +25,7 @@ analysis = Analysis(
     [str(ROOT / 'launcher.py')],
     pathex=[str(ROOT)],
     datas=datas,
-    hiddenimports=['plugins.respiratory.tools', 'server.expert_runs',
+    hiddenimports=['plugins.respiratory.tools', 'expert_detection', 'expert_detection.asgi', 'expert_detection.runs',
                    'sqlglot.dialects.sqlite', 'sqlglot.dialects.mysql'],
     excludes=['webview', 'matplotlib', 'scipy', 'IPython', 'pytest', 'torch', 'tkinter'],
 )
