@@ -479,3 +479,44 @@
   .waveform-studio .ws-panel { display: none; }
   .waveform-studio .ws-body { grid-template-columns: minmax(0, 1fr); }
 }
+/* Detector 报告查看器 */
+.dr { --dr-border:#dfede5; --dr-surface:#fff; --dr-surface2:#f6fbf8; --dr-ink:#173a2e; --dr-soft:#4f6a61; --dr-muted:#6e8578; --dr-faint:#8fa89a; --dr-accent:#2f7d6b; --dr-soft-bg:#ddefe4;
+  display:flex; flex-direction:column; gap:10px; height:100%; min-height:0; padding:20px 24px 24px;
+  background:transparent; color:var(--dr-ink); font:13px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif; box-sizing:border-box }
+.dr * { box-sizing:border-box }
+.dr-head { display:flex; align-items:flex-start; gap:16px; flex-wrap:wrap }
+.dr-head h1 { margin:0; font-size:18px; font-weight:650; letter-spacing:-.2px }
+.dr-head p { margin:3px 0 0; color:var(--dr-muted); font-size:11.5px }
+.dr-actions { margin-left:auto; display:flex; gap:8px }
+.dr-btn { height:30px; padding:0 12px; border:1px solid #c4dacc; border-radius:8px; background:#fff; color:var(--dr-soft); font-size:12.5px; cursor:pointer }
+.dr-btn.small { height:26px; padding:0 9px; font-size:11.5px }
+.dr-btn:hover { border-color:var(--dr-accent); color:var(--dr-accent) }
+.dr-error { margin:0; padding:8px 12px; border-radius:8px; background:#fbeae7; color:#c0392b; font-size:12px }
+.dr-status { margin:0; padding:8px 12px; border-radius:8px; background:var(--dr-surface2); color:var(--dr-soft); font-size:12px }
+.dr-toolbar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:7px 12px; border:1px solid var(--dr-border); border-radius:10px; background:var(--dr-surface) }
+.dr-span { margin-left:6px; color:var(--dr-muted); font-size:11px; font-family:Consolas,monospace }
+.dr-channels { display:flex; gap:6px; flex-wrap:wrap }
+.dr-chip { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px 0 7px; border:1px solid var(--dr-border); border-radius:999px; background:#fff; color:var(--dr-soft); font-size:11.5px; cursor:pointer }
+.dr-chip i { width:8px; height:8px; border-radius:50%; flex:none }
+.dr-chip[data-off='true'] { opacity:.42 }
+.dr-plot { flex:1; min-height:0; overflow-y:auto; border:1px solid var(--dr-border); border-radius:10px; background:#fff; padding:6px 8px; touch-action:none; cursor:crosshair }
+.dr-plot canvas { display:block; width:100% }
+.dr-events { flex:none; max-height:170px; overflow:auto; border:1px solid var(--dr-border); border-radius:10px; background:#fff }
+.dr-events h2 { margin:0; padding:8px 12px; border-bottom:1px solid var(--dr-border); font-size:11px; font-weight:600; letter-spacing:.05em; color:var(--dr-muted); background:var(--dr-surface2) }
+.dr-event { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px; width:100%; padding:8px 12px; border:0; border-bottom:1px solid var(--dr-border); background:transparent; text-align:left; cursor:pointer }
+.dr-event:hover { background:var(--dr-surface2) }
+.dr-event[aria-selected='true'] { background:rgba(47,125,107,.08); box-shadow:inset 3px 0 0 var(--dr-accent) }
+.dr-event-time { font-family:Consolas,monospace; font-size:11px; color:var(--dr-muted) }
+.dr-event-type { font-size:12.5px; color:var(--dr-ink); display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+.dr-event-type em { font-style:normal; font-size:10px; padding:1px 6px; border-radius:999px; background:var(--dr-soft-bg); color:var(--dr-accent) }
+.dr-event-type em.device { background:#fdf3e0; color:#b7791f }
+.dr-event-dur { font-family:Consolas,monospace; font-size:11px; color:var(--dr-muted) }
+.dr-panel { flex:none; border:1px solid var(--dr-border); border-radius:10px; background:#fff; padding:10px 14px; max-height:38%; overflow:auto }
+.dr-kv { margin:0; display:grid; gap:5px }
+.dr-kv > div { display:flex; gap:10px; font-size:11.5px }
+.dr-kv dt { flex:none; width:88px; color:var(--dr-muted) }
+.dr-kv dd { margin:0; min-width:0; color:var(--dr-soft); word-break:break-word }
+.dr-group { margin-top:10px; padding-top:8px; border-top:1px solid var(--dr-border) }
+.dr-group h3 { margin:0 0 6px; font-size:10.5px; letter-spacing:.08em; font-weight:600; color:var(--dr-faint) }
+.dr-muted { margin:0; color:var(--dr-faint); font-size:11.5px }
+.dr-foot { margin:10px 0 0; padding-top:8px; border-top:1px solid var(--dr-border); color:var(--dr-faint); font-size:10px }

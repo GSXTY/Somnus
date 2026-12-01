@@ -34,165 +34,144 @@ window.__ModuleLoader__.load({
     });
     module.exports = __toCommonJS(entry_exports);
 
-    // src/WaveformStudio.tsx
-    var import_react2 = require("react");
+    // src/DetectorReport.tsx
+    var import_react = require("react");
 
-    // src/csvDataset.ts
-    var COLORS = ["#2f7d6b", "#c9761f", "#8b8f96", "#b8860b", "#7a4fb5", "#1f5fa8", "#c0392b"];
-    var MAX_TRACKS = 6;
-    var CHANNEL_RULES = [
-      /^气压1$/,
-      /^气压2$/,
-      /差压/,
-      /^控制压力$/,
-      /^治疗压$/,
-      /^流量$/,
-      /漏气/
-    ];
-    function decodeBuffer(buffer) {
+    // src/reportData.ts
+    var DATA_TAG = /<script[^>]*id=["']data["'][^>]*>([\s\S]*?)<\/script>/i;
+    function number(value, fallback = NaN) {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    }
+    function text(value) {
+      return typeof value === "string" ? value : "";
+    }
+    function parseReport(html, name) {
+      const match = DATA_TAG.exec(html);
+      if (!match) throw new Error("\u8FD9\u4E0D\u662F Detector \u62A5\u544A\uFF08\u627E\u4E0D\u5230\u5185\u5D4C\u6570\u636E\u6BB5\uFF09");
+      let data;
       try {
-        return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+        data = JSON.parse(match[1]);
       } catch {
-        return new TextDecoder("gbk").decode(buffer);
+        throw new Error("\u62A5\u544A\u5185\u5D4C\u6570\u636E\u89E3\u6790\u5931\u8D25");
       }
-    }
-    function parseStamp(text) {
-      const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(text);
-      if (!match) return NaN;
-      const [, y, mo, d, h, mi, s] = match;
-      return Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s)) / 1e3;
-    }
-    function splitLine(line) {
-      if (!line.includes('"')) return line.split(",");
-      const out = [];
-      let field = "";
-      let quoted = false;
-      for (let i = 0; i < line.length; i += 1) {
-        const ch = line[i];
-        if (quoted) {
-          if (ch === '"') {
-            if (line[i + 1] === '"') {
-              field += '"';
-              i += 1;
-            } else quoted = false;
-          } else field += ch;
-          continue;
+      const rawPlots = Array.isArray(data.plots) ? data.plots : [];
+      const plots = [];
+      for (const entry of rawPlots) {
+        if (!entry || typeof entry !== "object") continue;
+        const plot = entry;
+        const points = Array.isArray(plot.points) ? plot.points : [];
+        if (!points.length) continue;
+        const times = new Float64Array(points.length);
+        const values = new Float64Array(points.length);
+        let last = 0;
+        for (let i = 0; i < points.length; i += 1) {
+          const point = points[i];
+          if (!Array.isArray(point)) {
+            times[i] = last;
+            values[i] = NaN;
+            continue;
+          }
+          const at = number(point[0], last);
+          last = at;
+          times[i] = at;
+          values[i] = number(point[1]);
         }
-        if (ch === '"') {
-          quoted = true;
-          continue;
-        }
-        if (ch === ",") {
-          out.push(field);
-          field = "";
-          continue;
-        }
-        field += ch;
+        const bounds = Array.isArray(plot.y_bounds) ? plot.y_bounds : [];
+        const low = number(bounds[0], NaN);
+        const high = number(bounds[1], NaN);
+        plots.push({
+          name: text(plot.name) || `\u901A\u9053 ${plots.length + 1}`,
+          times,
+          values,
+          yBounds: Number.isFinite(low) && Number.isFinite(high) && high > low ? [low, high] : [NaN, NaN]
+        });
       }
-      out.push(field);
-      return out;
-    }
-    function pickTrackColumns(header) {
-      const available = header.map((name, index) => ({ name: name.trim(), index })).slice(1);
-      const picked = [];
-      for (const pattern of CHANNEL_RULES) {
-        const found = available.find((item) => pattern.test(item.name) && !picked.some((p) => p.index === item.index));
-        if (found) picked.push(found);
-        if (picked.length >= MAX_TRACKS) break;
-      }
-      if (!picked.length) picked.push(...available.slice(0, 3));
-      return picked;
-    }
-    function parseDataset(text, name) {
-      const started = Date.now();
-      const lines = text.split("\n");
-      if (lines.length < 3) throw new Error("CSV \u81F3\u5C11\u9700\u8981\u4E24\u884C\u6570\u636E");
-      const header = splitLine(lines[0]).map((value) => value.replace(/^\uFEFF/, "").trim());
-      const columns = pickTrackColumns(header);
-      if (!columns.length) throw new Error("\u6CA1\u6709\u627E\u5230\u53EF\u7ED8\u5236\u7684\u6570\u503C\u901A\u9053");
-      const capacity = lines.length;
-      const stampAt = new Float64Array(capacity);
-      const values = columns.map(() => new Float64Array(capacity));
-      let n = 0;
-      let skipped = 0;
-      let startText = "";
-      for (let i2 = 1; i2 < lines.length; i2 += 1) {
-        const line = lines[i2];
-        if (!line || line.length < 4) {
-          skipped += 1;
-          continue;
-        }
-        const cells = splitLine(line);
-        const stamp = parseStamp(cells[0] ?? "");
-        if (!Number.isFinite(stamp)) {
-          skipped += 1;
-          continue;
-        }
-        if (!startText) startText = (cells[0] ?? "").trim();
-        stampAt[n] = stamp;
-        for (let c = 0; c < columns.length; c += 1) {
-          const value = Number(cells[columns[c].index]);
-          values[c][n] = Number.isFinite(value) ? value : NaN;
-        }
-        n += 1;
-      }
-      if (n < 2) throw new Error("\u6CA1\u6709\u89E3\u6790\u5230\u6709\u6548\u6570\u636E\u884C");
-      const times = new Float64Array(n);
-      const base = stampAt[0];
-      let i = 0;
-      while (i < n) {
-        let j = i;
-        while (j + 1 < n && stampAt[j + 1] === stampAt[i]) j += 1;
-        const span = j - i + 1;
-        for (let k = 0; k < span; k += 1) times[i + k] = stampAt[i] - base + (span > 1 ? k / span : 0);
-        i = j + 1;
-      }
-      const tracks = columns.map((column, index) => ({
-        name: column.name,
-        values: values[index].subarray(0, n),
-        color: COLORS[index % COLORS.length]
-      }));
-      return {
-        dataset: {
-          name,
-          start: startText,
-          duration: times[n - 1],
-          times: times.subarray(0, n),
-          tracks
-        },
-        rows: n,
-        skipped,
-        milliseconds: Date.now() - started
-      };
-    }
-    async function readDataset(file, onProgress) {
-      onProgress?.("\u6B63\u5728\u89E3\u7801 CSV\u2026");
-      const text = decodeBuffer(await file.arrayBuffer());
-      onProgress?.("\u6B63\u5728\u89E3\u6790\u6570\u636E\u884C\u2026");
-      return parseDataset(text, file.name ?? "recording.csv");
-    }
-    function parseMarks(text) {
-      const rows = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
-      if (!rows.length) return [];
-      const header = splitLine(rows[0]).map((value) => value.trim());
-      return rows.slice(1).map((line) => {
-        const cells = splitLine(line);
-        const row = Object.fromEntries(header.map((name, index) => [name, cells[index] ?? ""]));
-        const start = Number(row.start_s);
-        const end = Number(row.end_s);
+      if (!plots.length) throw new Error("\u62A5\u544A\u91CC\u6CA1\u6709\u53EF\u7ED8\u5236\u7684\u901A\u9053");
+      const candidates = (Array.isArray(data.candidates) ? data.candidates : []).map((entry) => {
+        const row = entry;
+        const start = number(row.start_s);
+        const end = number(row.end_s);
         if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return void 0;
-        const duration = Number(row.duration_s);
         return {
-          type: row.type || "event",
+          id: text(row.candidate_id) || `${start}-${end}`,
           start,
           end,
-          duration: Number.isFinite(duration) ? duration : end - start,
-          durationClass: row.duration_class || "",
-          cause: row.cause || "",
-          flags: (row.quality_flags || row.review_flags || "").split(/[;,]/).map((v) => v.trim()).filter(Boolean),
+          type: text(row.type),
+          durationClass: text(row.duration_class),
+          cause: text(row.cause),
+          status: text(row.status),
           raw: row
         };
       }).filter((item) => item !== void 0);
+      const funnel = data.admission_funnel ?? null;
+      const excluded = [];
+      if (funnel && Array.isArray(funnel.excluded_leads)) {
+        for (const entry of funnel.excluded_leads) {
+          const row = entry;
+          const start = number(row.start_s);
+          const end = number(row.end_s);
+          if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+          const reasons = Array.isArray(row.reason_codes) ? row.reason_codes.map((code) => String(code)) : [];
+          excluded.push({ id: text(row.candidate_id), start, end, reasons });
+        }
+      }
+      const missingSpans = [];
+      if (Array.isArray(data.missing_spans_s)) {
+        for (const entry of data.missing_spans_s) {
+          if (!Array.isArray(entry) || entry.length < 2) continue;
+          const start = number(entry[0]);
+          const end = number(entry[1]);
+          if (Number.isFinite(start) && Number.isFinite(end) && end > start) missingSpans.push([start, end]);
+        }
+      }
+      const rawEnd = number(data.end, NaN);
+      const duration = Number.isFinite(rawEnd) && rawEnd > 0 ? rawEnd : Math.max(...plots.map((plot) => plot.times[plot.times.length - 1] || 0));
+      return {
+        name,
+        duration,
+        plots,
+        candidates,
+        excluded,
+        funnel,
+        expert: data.expert_review ?? null,
+        missingSpans,
+        rules: data.detection_rules ?? null
+      };
+    }
+    function defaultChannels(plots) {
+      const priority = [/^流量$/, /差压/, /^气压1$/, /^控制压力$/, /^治疗压$/, /漏气/];
+      const picked = [];
+      for (const pattern of priority) {
+        const found = plots.find((plot) => pattern.test(plot.name) && !picked.includes(plot.name));
+        if (found) picked.push(found.name);
+      }
+      for (const plot of plots) {
+        if (picked.length >= 6) break;
+        if (!picked.includes(plot.name)) picked.push(plot.name);
+      }
+      return picked;
+    }
+
+    // src/DetectorReport.tsx
+    var PAD_LEFT = 64;
+    var PAD_RIGHT = 12;
+    var PAD_TOP = 10;
+    var PAD_BOTTOM = 4;
+    var TRACK_HEIGHT = 150;
+    var TRACK_GAP = 14;
+    var AXIS_HEIGHT = 24;
+    var MIN_SPAN = 1;
+    var COLORS = ["#2f7d6b", "#c9761f", "#8b8f96", "#b8860b", "#7a4fb5", "#1f5fa8", "#c0392b", "#0e7490", "#7c3aed", "#a16207"];
+    var CLASS_LABEL = {
+      complete: "\u5B8C\u6574 >10s",
+      short: "\u226410s \u8F85\u52A9",
+      truncated: "\u8FB9\u754C\u622A\u65AD"
+    };
+    function clock(seconds) {
+      if (!Number.isFinite(seconds)) return "\u2014";
+      const total = Math.max(0, Math.floor(seconds));
+      return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
     }
     function lowerBound(times, value) {
       let lo = 0;
@@ -204,159 +183,60 @@ window.__ModuleLoader__.load({
       }
       return lo;
     }
-    function makeClock(start) {
-      const base = start ? Date.parse(start.replace(" ", "T")) : NaN;
-      return (seconds) => {
-        if (!Number.isFinite(base)) {
-          const total = Math.max(0, Math.floor(seconds));
-          return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-        }
-        const at = new Date(base + seconds * 1e3);
-        return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}:${String(at.getSeconds()).padStart(2, "0")}`;
-      };
-    }
-
-    // src/WaveCanvas.tsx
-    var import_react = require("react");
-    var AXIS_HEIGHT = 26;
-    var TRACK_HEIGHT = 180;
-    var TRACK_GAP = 14;
-    var PAD_LEFT = 62;
-    var PAD_RIGHT = 10;
-    var PAD_TOP = 10;
-    var PAD_BOTTOM = 6;
-    function WaveCanvas({
-      dataset,
-      tracks,
-      viewport,
-      marks,
-      selected,
-      hoverRatio,
-      clock,
-      onZoom,
-      onPan,
-      onHover,
-      onSelect
-    }) {
-      const stackRef = (0, import_react.useRef)(null);
-      const canvasRefs = (0, import_react.useRef)(/* @__PURE__ */ new Map());
-      const overlayRef = (0, import_react.useRef)(null);
+    function DetectorReport() {
+      const [report, setReport] = (0, import_react.useState)();
+      const [error, setError] = (0, import_react.useState)("");
+      const [status, setStatus] = (0, import_react.useState)("");
+      const [visible, setVisible] = (0, import_react.useState)([]);
+      const [viewport, setViewport] = (0, import_react.useState)({ from: 0, to: 60 });
+      const [selected, setSelected] = (0, import_react.useState)(-1);
+      const [hoverRatio, setHoverRatio] = (0, import_react.useState)();
+      const canvasRef = (0, import_react.useRef)(null);
+      const wrapRef = (0, import_react.useRef)(null);
+      const fileRef = (0, import_react.useRef)(null);
       const dragRef = (0, import_react.useRef)();
-      const [dragPx, setDragPx] = (0, import_react.useState)(0);
-      const wheelRef = (0, import_react.useRef)();
-      const sizeRef = (0, import_react.useRef)({ width: 0, height: 0 });
-      const [measuredWidth, setMeasuredWidth] = (0, import_react.useState)(0);
-      const totalHeight = tracks.length * (TRACK_HEIGHT + TRACK_GAP) - TRACK_GAP + AXIS_HEIGHT;
-      const columns = (0, import_react.useMemo)(() => {
-        const span = viewport.to - viewport.from || 1;
-        const width = Math.max(1, measuredWidth);
-        const fromIndex = Math.max(0, lowerBound(dataset.times, viewport.from) - 1);
-        const toIndex = Math.min(dataset.times.length, lowerBound(dataset.times, viewport.to) + 2);
-        return tracks.map((track) => {
-          const perColumn = /* @__PURE__ */ new Map();
-          let min = Infinity;
-          let max = -Infinity;
-          for (let i = fromIndex; i < toIndex; i += 1) {
-            const value = track.values[i];
-            if (!Number.isFinite(value)) continue;
-            if (value < min) min = value;
-            if (value > max) max = value;
-            const column = Math.floor((dataset.times[i] - viewport.from) / span * width);
-            if (column < 0 || column >= width) continue;
-            const slot = perColumn.get(column);
-            if (slot) {
-              if (value < slot.min) slot.min = value;
-              if (value > slot.max) slot.max = value;
-            } else perColumn.set(column, { min: value, max: value });
-          }
-          if (!Number.isFinite(min) || !Number.isFinite(max)) {
-            min = 0;
-            max = 1;
-          }
-          if (min === max) {
-            min -= 0.5;
-            max += 0.5;
-          }
-          const pad = (max - min) * 0.06;
-          return { track, perColumn, min: min - pad, max: max + pad };
-        });
-      }, [dataset, tracks, viewport, measuredWidth]);
-      const drawTracks = (0, import_react.useCallback)(() => {
-        const width = measuredWidth;
-        if (!width) return;
-        const dpr = Math.min(window.devicePixelRatio || 1, 3);
-        tracks.forEach((track, index) => {
-          const canvas = canvasRefs.current.get(track.name);
-          if (!canvas) return;
-          const pixelWidth = Math.round(width * dpr);
-          const pixelHeight = Math.round(TRACK_HEIGHT * dpr);
-          if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
-          if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) return;
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.clearRect(0, 0, width, TRACK_HEIGHT);
-          const data = columns[index];
-          if (!data) return;
-          const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
-          const plotHeight = TRACK_HEIGHT - PAD_TOP - PAD_BOTTOM;
-          const scale = (value) => PAD_TOP + plotHeight - (value - data.min) / (data.max - data.min) * plotHeight;
-          ctx.strokeStyle = "rgba(110,133,120,.16)";
-          ctx.lineWidth = 1;
-          ctx.fillStyle = "#8fa89a";
-          ctx.font = "10px Consolas, monospace";
-          ctx.textAlign = "right";
-          ctx.textBaseline = "middle";
-          for (const part of [0, 0.5, 1]) {
-            const y = Math.round(PAD_TOP + plotHeight * part) + 0.5;
-            ctx.beginPath();
-            ctx.moveTo(PAD_LEFT, y);
-            ctx.lineTo(width - PAD_RIGHT, y);
-            ctx.stroke();
-            const value = data.max - (data.max - data.min) * part;
-            ctx.fillText(Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(1), PAD_LEFT - 6, y);
-          }
-          ctx.fillStyle = track.color;
-          const ordered = [...data.perColumn.entries()].sort((a, b) => a[0] - b[0]);
-          for (const [column, range] of ordered) {
-            const top = scale(range.max);
-            const bottom = scale(range.min);
-            ctx.fillRect(PAD_LEFT + column, top, 1, Math.max(1, bottom - top));
-          }
-          if (ordered.length > 1) {
-            ctx.beginPath();
-            let started = false;
-            for (const [column, range] of ordered) {
-              const mid = (scale(range.max) + scale(range.min)) / 2;
-              const px = PAD_LEFT + column + 0.5;
-              if (started) ctx.lineTo(px, mid);
-              else {
-                ctx.moveTo(px, mid);
-                started = true;
-              }
-            }
-            ctx.strokeStyle = track.color;
-            ctx.lineWidth = 1.2;
-            ctx.lineJoin = "round";
-            ctx.stroke();
-          }
-          ctx.fillStyle = track.color;
-          ctx.textAlign = "right";
-          ctx.textBaseline = "top";
-          ctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
-          ctx.fillText(track.name, width - PAD_RIGHT - 2, PAD_TOP + 2);
-        });
-      }, [columns, measuredWidth, tracks]);
-      const drawOverlay = (0, import_react.useCallback)(() => {
-        const width = measuredWidth;
-        const overlay = overlayRef.current;
-        if (!width || !overlay) return;
+      const [width, setWidth] = (0, import_react.useState)(1e3);
+      const shown = (0, import_react.useMemo)(() => {
+        if (!report) return [];
+        return report.plots.filter((plot) => visible.includes(plot.name));
+      }, [report, visible]);
+      const totalHeight = Math.max(120, shown.length * (TRACK_HEIGHT + TRACK_GAP) - TRACK_GAP + AXIS_HEIGHT);
+      const importReport = (0, import_react.useCallback)(async (file) => {
+        setError("");
+        setStatus("\u6B63\u5728\u89E3\u6790\u62A5\u544A\u2026");
+        try {
+          const text2 = await file.text();
+          const parsed = parseReport(text2, file.name);
+          setReport(parsed);
+          setVisible(defaultChannels(parsed.plots));
+          setViewport({ from: 0, to: parsed.duration || 60 });
+          setSelected(parsed.candidates.length ? 0 : -1);
+          setStatus(`${parsed.name} \xB7 ${parsed.duration.toFixed(1)} \u79D2 \xB7 ${parsed.plots.length} \u4E2A\u901A\u9053 \xB7 ${parsed.candidates.length} \u6BB5\u4FDD\u7559\u4E8B\u4EF6`);
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : "\u89E3\u6790\u5931\u8D25");
+          setReport(void 0);
+          setStatus("");
+        }
+      }, []);
+      (0, import_react.useEffect)(() => {
+        const node = wrapRef.current;
+        if (!node) return;
+        const measure = () => setWidth(Math.max(320, node.clientWidth));
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(node);
+        return () => observer.disconnect();
+      }, []);
+      const draw = (0, import_react.useCallback)(() => {
+        const canvas = canvasRef.current;
+        if (!canvas || !report) return;
         const dpr = Math.min(window.devicePixelRatio || 1, 3);
         const pixelWidth = Math.round(width * dpr);
         const pixelHeight = Math.round(totalHeight * dpr);
-        if (overlay.width !== pixelWidth) overlay.width = pixelWidth;
-        if (overlay.height !== pixelHeight) overlay.height = pixelHeight;
-        const ctx = overlay.getContext("2d");
+        if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+        if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+        canvas.style.height = `${totalHeight}px`;
+        const ctx = canvas.getContext("2d");
         if (!ctx) return;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, totalHeight);
@@ -364,34 +244,116 @@ window.__ModuleLoader__.load({
         const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
         const x = (seconds) => PAD_LEFT + (seconds - viewport.from) / span * plotWidth;
         const chartBottom = totalHeight - AXIS_HEIGHT;
-        marks.forEach((mark, index) => {
-          if (mark.end < viewport.from || mark.start > viewport.to) return;
-          const left = Math.max(PAD_LEFT, x(mark.start));
-          const right = Math.min(width - PAD_RIGHT, x(mark.end));
+        shown.forEach((plot, index) => {
+          const top = index * (TRACK_HEIGHT + TRACK_GAP);
+          const dataHeight = TRACK_HEIGHT - PAD_TOP - PAD_BOTTOM;
+          const low = Number.isFinite(plot.yBounds[0]) ? plot.yBounds[0] : 0;
+          const high = Number.isFinite(plot.yBounds[1]) ? plot.yBounds[1] : 1;
+          const y = (value) => top + PAD_TOP + dataHeight - (value - low) / (high - low || 1) * dataHeight;
+          ctx.strokeStyle = "rgba(110,133,120,.16)";
+          ctx.lineWidth = 1;
+          ctx.fillStyle = "#8fa89a";
+          ctx.font = "10px Consolas, monospace";
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          for (const part of [0, 0.5, 1]) {
+            const at = Math.round(top + PAD_TOP + dataHeight * part) + 0.5;
+            ctx.beginPath();
+            ctx.moveTo(PAD_LEFT, at);
+            ctx.lineTo(width - PAD_RIGHT, at);
+            ctx.stroke();
+            const value = high - (high - low) * part;
+            ctx.fillText(Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(1), PAD_LEFT - 6, at);
+          }
+          const color = COLORS[report.plots.indexOf(plot) % COLORS.length];
+          const columns = /* @__PURE__ */ new Map();
+          const lo = Math.max(0, lowerBound(plot.times, viewport.from) - 1);
+          const hi = Math.min(plot.times.length, lowerBound(plot.times, viewport.to) + 2);
+          for (let i = lo; i < hi; i += 1) {
+            const value = plot.values[i];
+            if (!Number.isFinite(value)) continue;
+            const column = Math.floor((plot.times[i] - viewport.from) / span * plotWidth);
+            if (column < 0 || column > plotWidth) continue;
+            const slot = columns.get(column);
+            if (slot) {
+              if (value < slot.min) slot.min = value;
+              if (value > slot.max) slot.max = value;
+            } else columns.set(column, { min: value, max: value });
+          }
+          const ordered = [...columns.entries()].sort((a, b) => a[0] - b[0]);
+          ctx.fillStyle = color;
+          for (const [column, range] of ordered) {
+            const topY = y(range.max);
+            ctx.fillRect(PAD_LEFT + column, topY, 1, Math.max(1, y(range.min) - topY));
+          }
+          if (ordered.length > 1) {
+            ctx.beginPath();
+            ordered.forEach(([column, range], order) => {
+              const mid = (y(range.max) + y(range.min)) / 2;
+              const px = PAD_LEFT + column + 0.5;
+              if (order === 0) ctx.moveTo(px, mid);
+              else ctx.lineTo(px, mid);
+            });
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+          }
+          ctx.fillStyle = color;
+          ctx.textAlign = "right";
+          ctx.textBaseline = "top";
+          ctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+          ctx.fillText(plot.name, width - PAD_RIGHT - 2, top + 2);
+        });
+        ctx.fillStyle = "rgba(110,133,120,.16)";
+        for (const [start, end] of report.missingSpans) {
+          if (end < viewport.from || start > viewport.to) continue;
+          const left = Math.max(PAD_LEFT, x(start));
+          const right = Math.min(width - PAD_RIGHT, x(end));
+          ctx.fillRect(left, 0, Math.max(1, right - left), chartBottom);
+        }
+        ctx.strokeStyle = "rgba(192,57,43,.35)";
+        ctx.setLineDash([2, 3]);
+        for (const lead of report.excluded) {
+          if (lead.end < viewport.from || lead.start > viewport.to) continue;
+          const left = Math.max(PAD_LEFT, x(lead.start));
+          const right = Math.min(width - PAD_RIGHT, x(lead.end));
+          ctx.strokeRect(left + 0.5, 0.5, Math.max(1, right - left), chartBottom - 1);
+        }
+        ctx.setLineDash([]);
+        report.candidates.forEach((candidate, index) => {
+          if (candidate.end < viewport.from || candidate.start > viewport.to) return;
+          const left = Math.max(PAD_LEFT, x(candidate.start));
+          const right = Math.min(width - PAD_RIGHT, x(candidate.end));
           const active = index === selected;
-          const device = mark.cause === "device_associated";
-          ctx.fillStyle = device ? `rgba(183,121,31,${active ? 0.16 : 0.07})` : `rgba(47,125,107,${active ? 0.16 : 0.07})`;
+          const device = candidate.cause === "device_associated";
+          ctx.fillStyle = device ? active ? "rgba(183,121,31,.20)" : "rgba(183,121,31,.09)" : active ? "rgba(47,125,107,.20)" : "rgba(47,125,107,.09)";
           ctx.fillRect(left, 0, Math.max(2, right - left), chartBottom);
           ctx.strokeStyle = device ? "#b7791f" : "#2f7d6b";
-          ctx.lineWidth = active ? 1.8 : 1;
-          ctx.setLineDash(mark.durationClass === "truncated" ? [3, 3] : mark.durationClass === "short" ? [6, 4] : []);
+          ctx.lineWidth = active ? 2 : 1.2;
+          ctx.setLineDash(candidate.durationClass === "truncated" ? [3, 3] : candidate.durationClass === "short" ? [6, 4] : []);
           ctx.strokeRect(left + 0.5, 0.5, Math.max(2, right - left) - 1, chartBottom - 1);
           ctx.setLineDash([]);
+          if (active) {
+            ctx.fillStyle = device ? "#b7791f" : "#2f7d6b";
+            ctx.font = "10px Consolas, monospace";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "top";
+            ctx.fillText(`${candidate.id} \xB7 ${(candidate.end - candidate.start).toFixed(1)}s`, left + 4, 4);
+          }
         });
         if (hoverRatio !== void 0) {
           const px = Math.round(PAD_LEFT + plotWidth * hoverRatio) + 0.5;
-          ctx.strokeStyle = "rgba(110,133,120,.5)";
+          ctx.strokeStyle = "rgba(110,133,120,.55)";
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(px, 0);
           ctx.lineTo(px, chartBottom);
           ctx.stroke();
-          const time = viewport.from + span * hoverRatio;
           ctx.fillStyle = "#4f6a61";
           ctx.font = "10.5px Consolas, monospace";
           ctx.textAlign = "left";
           ctx.textBaseline = "top";
-          ctx.fillText(clock(time), Math.min(width - 70, px + 5), 2);
+          ctx.fillText(clock(viewport.from + span * hoverRatio), Math.min(width - 60, px + 5), 2);
         }
         ctx.fillStyle = "#8fa89a";
         ctx.font = "10px Consolas, monospace";
@@ -399,362 +361,16 @@ window.__ModuleLoader__.load({
         for (const part of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
           const px = PAD_LEFT + plotWidth * part;
           ctx.textAlign = part === 0 ? "left" : part === 1 ? "right" : "center";
-          ctx.fillText(clock(viewport.from + span * part), px, totalHeight - 8);
+          ctx.fillText(clock(viewport.from + span * part), px, totalHeight - 7);
         }
-      }, [clock, hoverRatio, marks, selected, totalHeight, viewport, measuredWidth]);
+      }, [hoverRatio, report, selected, shown, totalHeight, viewport, width]);
       (0, import_react.useEffect)(() => {
-        const stack = stackRef.current;
-        if (!stack) return;
-        const measure = () => {
-          sizeRef.current = { width: stack.clientWidth, height: stack.clientHeight };
-          setMeasuredWidth(stack.clientWidth);
-          drawTracks();
-          drawOverlay();
-        };
-        measure();
-        const observer = new ResizeObserver(measure);
-        observer.observe(stack);
-        return () => observer.disconnect();
-      }, [drawTracks, drawOverlay]);
-      (0, import_react.useEffect)(() => {
-        drawTracks();
-        drawOverlay();
-      }, [drawTracks, drawOverlay]);
-      const ratioAt = (clientX) => {
-        const stack = stackRef.current;
-        if (!stack) return 0;
-        const rect = stack.getBoundingClientRect();
-        const plotWidth = Math.max(1, rect.width - PAD_LEFT - PAD_RIGHT);
-        return Math.min(1, Math.max(0, (clientX - rect.left - PAD_LEFT) / plotWidth));
-      };
-      const markAt = (ratio) => {
-        const time = viewport.from + (viewport.to - viewport.from) * ratio;
-        const index = marks.findIndex((mark) => time >= mark.start && time <= mark.end);
-        if (index >= 0) onSelect(index);
-      };
-      return /* @__PURE__ */ React.createElement(
-        "div",
-        {
-          className: "wc-stack",
-          ref: stackRef,
-          style: { height: totalHeight },
-          onWheel: (event) => {
-            event.preventDefault();
-            const factor = event.deltaY > 0 ? 1.25 : 0.8;
-            const anchor = viewport.from + (viewport.to - viewport.from) * ratioAt(event.clientX);
-            if (wheelRef.current) window.clearTimeout(wheelRef.current);
-            wheelRef.current = window.setTimeout(() => onZoom(factor, anchor), 70);
-          },
-          onPointerDown: (event) => {
-            dragRef.current = { x: event.clientX, from: viewport.from, to: viewport.to, moved: 0 };
-            setDragPx(0);
-            event.currentTarget.setPointerCapture(event.pointerId);
-          },
-          onPointerUp: (event) => {
-            const drag = dragRef.current;
-            dragRef.current = void 0;
-            setDragPx(0);
-            event.currentTarget.releasePointerCapture(event.pointerId);
-            if (!drag) return;
-            const rect = stackRef.current?.getBoundingClientRect();
-            const plotWidth = Math.max(1, (rect?.width ?? 1) - PAD_LEFT - PAD_RIGHT);
-            if (Math.abs(drag.moved) > 3) {
-              const perPixel = (drag.to - drag.from) / plotWidth;
-              onPan(-drag.moved * perPixel);
-              return;
-            }
-            markAt(ratioAt(event.clientX));
-          },
-          onPointerMove: (event) => {
-            const ratio = ratioAt(event.clientX);
-            if (dragRef.current) {
-              const moved = event.clientX - dragRef.current.x;
-              dragRef.current.moved = moved;
-              setDragPx(moved);
-              return;
-            }
-            onHover(ratio);
-          },
-          onPointerLeave: () => {
-            dragRef.current = void 0;
-            onHover(void 0);
-          }
-        },
-        /* @__PURE__ */ React.createElement("div", { className: "wc-tracks", style: dragPx ? { transform: `translateX(${dragPx}px)` } : void 0 }, tracks.map((track) => /* @__PURE__ */ React.createElement(
-          "canvas",
-          {
-            key: track.name,
-            className: "wc-track",
-            style: { height: TRACK_HEIGHT, marginBottom: TRACK_GAP },
-            ref: (node) => {
-              if (node) canvasRefs.current.set(track.name, node);
-              else canvasRefs.current.delete(track.name);
-            }
-          }
-        ))),
-        /* @__PURE__ */ React.createElement("canvas", { className: "wc-overlay", ref: overlayRef, style: dragPx ? { transform: `translateX(${dragPx}px)` } : void 0 })
-      );
-    }
-    function OverviewStrip({ dataset, viewport, onSeek }) {
-      const ref = (0, import_react.useRef)(null);
-      const [width, setWidth] = (0, import_react.useState)(0);
-      const seconds = dataset.duration || 1;
-      (0, import_react.useEffect)(() => {
-        const canvas = ref.current;
-        if (!canvas) return;
-        const measure = () => setWidth(canvas.clientWidth);
-        measure();
-        const observer = new ResizeObserver(measure);
-        observer.observe(canvas);
-        return () => observer.disconnect();
-      }, []);
-      (0, import_react.useEffect)(() => {
-        const canvas = ref.current;
-        if (!canvas || !width) return;
-        const dpr = Math.min(window.devicePixelRatio || 1, 3);
-        const height = 56;
-        canvas.width = Math.round(width * dpr);
-        canvas.height = Math.round(height * dpr);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, width, height);
-        const track = dataset.tracks[0];
-        const columns = /* @__PURE__ */ new Map();
-        let min = Infinity;
-        let max = -Infinity;
-        for (let i = 0; i < dataset.times.length; i += Math.max(1, Math.floor(dataset.times.length / (width * 2)))) {
-          const value = track.values[i];
-          if (!Number.isFinite(value)) continue;
-          if (value < min) min = value;
-          if (value > max) max = value;
-          const column = Math.min(width - 1, Math.floor(dataset.times[i] / seconds * width));
-          const slot = columns.get(column);
-          if (slot) {
-            if (value < slot.min) slot.min = value;
-            if (value > slot.max) slot.max = value;
-          } else columns.set(column, { min: value, max: value });
-        }
-        if (!Number.isFinite(min) || !Number.isFinite(max)) return;
-        const pad = (max - min) * 0.08 || 1;
-        min -= pad;
-        max += pad;
-        const scale = (value) => height - 6 - (value - min) / (max - min) * (height - 12);
-        ctx.fillStyle = "rgba(47,125,107,.55)";
-        for (const [column, range] of columns) {
-          const top = scale(range.max);
-          ctx.fillRect(column, top, 1, Math.max(1, scale(range.min) - top));
-        }
-        const left = viewport.from / seconds * width;
-        const right = viewport.to / seconds * width;
-        ctx.fillStyle = "rgba(47,125,107,.16)";
-        ctx.fillRect(left, 0, Math.max(2, right - left), height);
-        ctx.strokeStyle = "#2f7d6b";
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(left + 0.5, 0.5, Math.max(2, right - left) - 1, height - 1);
-      }, [dataset, seconds, viewport, width]);
-      const seek = (clientX) => {
-        const rect = ref.current?.getBoundingClientRect();
-        if (!rect) return;
-        const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-        onSeek(ratio * seconds);
-      };
-      return /* @__PURE__ */ React.createElement("div", { className: "wc-overview" }, /* @__PURE__ */ React.createElement(
-        "canvas",
-        {
-          ref,
-          className: "wc-overview-canvas",
-          onPointerDown: (event) => {
-            event.currentTarget.setPointerCapture(event.pointerId);
-            seek(event.clientX);
-          },
-          onPointerMove: (event) => {
-            if (event.buttons === 1) seek(event.clientX);
-          }
-        }
-      ), /* @__PURE__ */ React.createElement("span", { className: "wc-overview-label" }, "\u6574\u6BB5\u6982\u89C8 \xB7 \u70B9\u51FB\u6216\u62D6\u52A8\u5B9A\u4F4D"));
-    }
-
-    // src/WaveformStudio.tsx
-    var TRACK_HEIGHT2 = 156;
-    var TRACK_GAP2 = 18;
-    var AXIS_HEIGHT2 = 26;
-    var MIN_SPAN = 0.5;
-    var viewportKey = (name, seconds) => `somnus-waveview:${name}:${Math.round(seconds)}`;
-    function readViewport(dataset) {
-      try {
-        const raw = window.localStorage.getItem(viewportKey(dataset.name, dataset.duration));
-        if (!raw) return void 0;
-        const parsed = JSON.parse(raw);
-        if (typeof parsed.from !== "number" || typeof parsed.to !== "number") return void 0;
-        if (!(parsed.to > parsed.from) || parsed.from < 0) return void 0;
-        return { from: parsed.from, to: Math.min(dataset.duration, parsed.to) };
-      } catch {
-        return void 0;
-      }
-    }
-    function saveViewport(dataset, viewport) {
-      try {
-        window.localStorage.setItem(viewportKey(dataset.name, dataset.duration), JSON.stringify(viewport));
-      } catch {
-      }
-    }
-    var CLASS_LABEL = {
-      complete: "\u5B8C\u6574 >10s",
-      short: "\u226410s \u8F85\u52A9",
-      truncated: "\u8FB9\u754C\u622A\u65AD"
-    };
-    function WaveformStudio() {
-      const [dataset, setDataset] = (0, import_react2.useState)();
-      const [hidden, setHidden] = (0, import_react2.useState)([]);
-      const [order, setOrder] = (0, import_react2.useState)([]);
-      const [viewport, setViewport] = (0, import_react2.useState)({ from: 0, to: 60 });
-      const [marks, setMarks] = (0, import_react2.useState)([]);
-      const [markSource, setMarkSource] = (0, import_react2.useState)("");
-      const [selected, setSelected] = (0, import_react2.useState)(-1);
-      const [busy, setBusy] = (0, import_react2.useState)("");
-      const [error, setError] = (0, import_react2.useState)("");
-      const [notice, setNotice] = (0, import_react2.useState)("");
-      const [dragging, setDragging] = (0, import_react2.useState)(false);
-      const [hover, setHover] = (0, import_react2.useState)();
-      const [fullscreen, setFullscreen] = (0, import_react2.useState)(false);
-      const [plotWidth, setPlotWidth] = (0, import_react2.useState)(1e3);
-      const canvasRef = (0, import_react2.useRef)(null);
-      const csvRef = (0, import_react2.useRef)(null);
-      const markRef = (0, import_react2.useRef)(null);
-      const plotRef = (0, import_react2.useRef)(null);
-      const dragRef = (0, import_react2.useRef)();
-      (0, import_react2.useEffect)(() => {
-        const node = canvasRef.current;
-        if (!node) return;
-        const observer = new ResizeObserver((entries) => {
-          for (const entry of entries) setPlotWidth(Math.max(360, Math.round(entry.contentRect.width)));
-        });
-        observer.observe(node);
-        return () => observer.disconnect();
-      }, []);
-      const duration = dataset?.duration ?? 0;
-      const clock = (0, import_react2.useMemo)(() => makeClock(dataset?.start), [dataset?.start]);
-      const shown = (0, import_react2.useMemo)(() => {
-        const tracks = dataset?.tracks ?? [];
-        const ordered = order.length ? order.map((name) => tracks.find((track) => track.name === name)).filter((track) => Boolean(track)) : tracks;
-        const rest = tracks.filter((track) => !ordered.some((item) => item.name === track.name));
-        return [...ordered, ...rest].filter((track) => !hidden.includes(track.name));
-      }, [dataset, hidden, order]);
-      const importCsv = (0, import_react2.useCallback)(async (file) => {
-        setBusy("import");
-        setError("");
-        setNotice("");
-        setMarks([]);
-        setMarkSource("");
-        setSelected(-1);
-        try {
-          const parsed = await readDataset(file, (text) => setNotice(text));
-          const data = parsed.dataset;
-          setDataset(data);
-          setHidden([]);
-          setOrder(data.tracks.map((track) => track.name));
-          const saved = readViewport(data);
-          setViewport(saved ?? { from: 0, to: data.duration || 60 });
-          setNotice(`${data.name} \xB7 ${data.duration.toFixed(1)} \u79D2 \xB7 ${data.tracks.length} \u4E2A\u901A\u9053 \xB7 ${parsed.rows} \u884C / ${(parsed.milliseconds / 1e3).toFixed(1)} s \u89E3\u6790`);
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : "\u89E3\u6790 CSV \u5931\u8D25");
-          setDataset(void 0);
-        } finally {
-          setBusy("");
-        }
-      }, []);
-      const importMarks = (0, import_react2.useCallback)(async (file) => {
-        try {
-          const parsed = parseMarks(await file.text());
-          setMarks(parsed);
-          setMarkSource(file.name);
-          setSelected(parsed.length ? 0 : -1);
-          setError("");
-          setNotice(parsed.length ? `\u5DF2\u53E0\u52A0 ${parsed.length} \u4E2A\u4E8B\u4EF6\uFF08${file.name}\uFF09` : "\u8BE5\u6587\u4EF6\u91CC\u6CA1\u6709\u53EF\u8BC6\u522B\u7684\u4E8B\u4EF6\u884C");
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : "\u8BFB\u53D6\u4E8B\u4EF6\u6587\u4EF6\u5931\u8D25");
-        }
-      }, []);
-      const plotLeft = 64;
-      const plotRight = Math.max(plotLeft + 120, plotWidth - 8);
-      const chart = (0, import_react2.useMemo)(() => {
-        if (!dataset || !shown.length) return void 0;
-        const span = viewport.to - viewport.from || 1;
-        const width = plotRight - plotLeft;
-        const fromIndex = Math.max(0, lowerBound(dataset.times, viewport.from) - 1);
-        const toIndex = Math.min(dataset.times.length, lowerBound(dataset.times, viewport.to) + 2);
-        const height = shown.length * (TRACK_HEIGHT2 + TRACK_GAP2) - TRACK_GAP2 + AXIS_HEIGHT2;
-        const x = (value) => plotLeft + (value - viewport.from) / span * width;
-        const tracksView = shown.map((track) => {
-          const index = dataset.tracks.indexOf(track);
-          const perColumn = /* @__PURE__ */ new Map();
-          let min = Infinity;
-          let max = -Infinity;
-          let count = 0;
-          for (let i = fromIndex; i < toIndex; i += 1) {
-            const value = track.values[i];
-            if (!Number.isFinite(value)) continue;
-            if (value < min) min = value;
-            if (value > max) max = value;
-            count += 1;
-            const column = Math.round((dataset.times[i] - viewport.from) / span * width);
-            const current2 = perColumn.get(column);
-            if (current2) {
-              if (value < current2.min) current2.min = value;
-              if (value > current2.max) current2.max = value;
-            } else perColumn.set(column, { min: value, max: value });
-          }
-          if (!Number.isFinite(min) || !Number.isFinite(max)) {
-            min = 0;
-            max = 1;
-          }
-          if (min === max) {
-            min -= 0.5;
-            max += 0.5;
-          }
-          const pad = (max - min) * 0.08;
-          min -= pad;
-          max += pad;
-          const top = shown.indexOf(track) * (TRACK_HEIGHT2 + TRACK_GAP2);
-          const y = (value) => top + TRACK_HEIGHT2 - (value - min) / (max - min) * TRACK_HEIGHT2;
-          const sparse = count < width * 2;
-          let path = "";
-          if (sparse) {
-            let pen = false;
-            for (let i = fromIndex; i < toIndex; i += 1) {
-              const value = track.values[i];
-              if (!Number.isFinite(value)) {
-                pen = false;
-                continue;
-              }
-              path += `${pen ? " L" : " M"}${x(dataset.times[i]).toFixed(2)},${y(value).toFixed(2)}`;
-              pen = true;
-            }
-          }
-          return {
-            name: track.name,
-            color: track.color,
-            top,
-            y,
-            path,
-            bars: sparse ? [] : [...perColumn.entries()].map(([column, range]) => ({
-              x: plotLeft + column,
-              top: y(range.max),
-              bottom: y(range.min)
-            })),
-            ticks: [0, 0.5, 1].map((part) => ({
-              value: max - (max - min) * part,
-              y: top + TRACK_HEIGHT2 * part
-            })),
-            index
-          };
-        });
-        return { x, tracks: tracksView, height };
-      }, [dataset, shown, viewport]);
-      const zoom = (0, import_react2.useCallback)((factor, anchor) => {
+        draw();
+      }, [draw]);
+      const zoom = (factor, anchor) => {
+        if (!report) return;
         const span = viewport.to - viewport.from;
-        const target = Math.min(Math.max(span * factor, MIN_SPAN), Math.max(duration, MIN_SPAN));
+        const target = Math.min(Math.max(span * factor, MIN_SPAN), Math.max(report.duration, MIN_SPAN));
         const pivot = anchor ?? (viewport.from + viewport.to) / 2;
         const ratio = (pivot - viewport.from) / (span || 1);
         let from = pivot - target * ratio;
@@ -763,209 +379,131 @@ window.__ModuleLoader__.load({
           to -= from;
           from = 0;
         }
-        if (to > duration) {
-          from -= to - duration;
-          to = duration;
+        if (to > report.duration) {
+          from -= to - report.duration;
+          to = report.duration;
         }
-        setViewport({ from: Math.max(0, from), to: Math.min(duration, Math.max(to, MIN_SPAN)) });
-      }, [duration, viewport]);
-      const pan = (0, import_react2.useCallback)((delta) => {
-        const span = viewport.to - viewport.from;
-        let from = viewport.from + delta;
-        let to = from + span;
-        if (from < 0) {
-          to -= from;
-          from = 0;
-        }
-        if (to > duration) {
-          from -= to - duration;
-          to = duration;
-        }
-        setViewport({ from: Math.max(0, from), to: Math.max(MIN_SPAN, to) });
-      }, [duration, viewport]);
-      const focusMark = (0, import_react2.useCallback)((index) => {
-        setSelected(index);
-        const mark = marks[index];
-        if (!mark) return;
-        const margin = Math.max(3, (mark.end - mark.start) * 1.5);
-        setViewport({ from: Math.max(0, mark.start - margin), to: Math.min(duration, mark.end + margin) });
-      }, [duration, marks]);
-      (0, import_react2.useEffect)(() => {
-        if (dataset) saveViewport(dataset, viewport);
-      }, [dataset, viewport]);
-      const current = selected >= 0 ? marks[selected] : void 0;
-      const legend = (0, import_react2.useMemo)(() => {
-        const counts = /* @__PURE__ */ new Map();
-        for (const mark of marks) counts.set(mark.durationClass || "unknown", (counts.get(mark.durationClass || "unknown") ?? 0) + 1);
-        return counts;
-      }, [marks]);
-      return /* @__PURE__ */ React.createElement(
-        "div",
+        setViewport({ from: Math.max(0, from), to: Math.max(Math.min(report.duration, to), MIN_SPAN) });
+      };
+      const ratioAt = (clientX) => {
+        const rect = wrapRef.current?.getBoundingClientRect();
+        if (!rect) return 0;
+        return Math.min(1, Math.max(0, (clientX - rect.left - PAD_LEFT) / Math.max(1, rect.width - PAD_LEFT - PAD_RIGHT)));
+      };
+      const current = selected >= 0 ? report?.candidates[selected] : void 0;
+      const funnel = report?.funnel;
+      return /* @__PURE__ */ React.createElement("div", { className: "dr" }, /* @__PURE__ */ React.createElement("header", { className: "dr-head" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", null, "Detector \u62A5\u544A"), /* @__PURE__ */ React.createElement("p", null, "\u6570\u636E\u3001\u6EE4\u6CE2\u4E0E\u547C\u5438\u8282\u5F8B\u7EDF\u8BA1\u5747\u6765\u81EA Detector \u62A5\u544A\uFF1B\u672C\u9875\u53EA\u8D1F\u8D23\u663E\u793A")), /* @__PURE__ */ React.createElement("div", { className: "dr-actions" }, /* @__PURE__ */ React.createElement(
+        "input",
         {
-          className: "waveform-studio",
-          "data-full": fullscreen ? "true" : void 0,
-          onDragOver: (event) => {
-            event.preventDefault();
-            setDragging(true);
-          },
-          onDragLeave: () => setDragging(false),
-          "data-dragging": dragging ? "true" : void 0,
-          onDrop: (event) => {
-            event.preventDefault();
-            setDragging(false);
-            const file = event.dataTransfer?.files?.[0];
-            if (!file) return;
-            if (/event|review|事件|标记/.test(file.name)) void importMarks(file);
-            else void importCsv(file);
+          ref: fileRef,
+          type: "file",
+          accept: ".html,.htm",
+          hidden: true,
+          onChange: (event) => {
+            const file = event.target.files?.[0];
+            if (file) void importReport(file);
+            event.target.value = "";
+          }
+        }
+      ), /* @__PURE__ */ React.createElement("button", { type: "button", className: "dr-btn", onClick: () => fileRef.current?.click() }, "\u5BFC\u5165 comparison.html"))), error && /* @__PURE__ */ React.createElement("p", { className: "dr-error", role: "alert" }, error), !error && status && /* @__PURE__ */ React.createElement("p", { className: "dr-status", role: "status" }, status), report && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "dr-toolbar" }, /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          type: "button",
+          className: "dr-btn small",
+          onClick: () => setViewport({ from: 0, to: report.duration })
+        },
+        "\u5168\u89C8"
+      ), /* @__PURE__ */ React.createElement("button", { type: "button", className: "dr-btn small", onClick: () => zoom(0.5) }, "\u653E\u5927"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "dr-btn small", onClick: () => zoom(2) }, "\u7F29\u5C0F"), /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          type: "button",
+          className: "dr-btn small",
+          onClick: () => {
+            const size = viewport.to - viewport.from;
+            setViewport((v) => ({ from: Math.max(0, v.from - size * 0.3), to: Math.max(MIN_SPAN, v.to - size * 0.3) }));
           }
         },
-        /* @__PURE__ */ React.createElement("header", { className: "ws-head" }, /* @__PURE__ */ React.createElement("div", { className: "ws-title" }, /* @__PURE__ */ React.createElement("h1", null, "CSV \u6570\u636E\u53EF\u89C6\u5316"), /* @__PURE__ */ React.createElement("p", null, "\u5168\u5206\u8FA8\u7387\u6CE2\u5F62 \xB7 \u53E0\u52A0 Detector \u4E8B\u4EF6 \xB7 \u5DE5\u7A0B\u6CE2\u5F62\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E")), /* @__PURE__ */ React.createElement("div", { className: "ws-actions" }, /* @__PURE__ */ React.createElement(
-          "input",
+        "\u2190"
+      ), /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          type: "button",
+          className: "dr-btn small",
+          onClick: () => {
+            const size = viewport.to - viewport.from;
+            setViewport((v) => ({ from: Math.min(report.duration - size, v.from + size * 0.3), to: Math.min(report.duration, v.to + size * 0.3) }));
+          }
+        },
+        "\u2192"
+      ), /* @__PURE__ */ React.createElement("span", { className: "dr-span" }, clock(viewport.from), " \u2013 ", clock(viewport.to), "\uFF08", (viewport.to - viewport.from).toFixed(1), " s\uFF09")), /* @__PURE__ */ React.createElement("div", { className: "dr-channels" }, report.plots.map((plot, index) => {
+        const off = !visible.includes(plot.name);
+        return /* @__PURE__ */ React.createElement(
+          "button",
           {
-            ref: csvRef,
-            type: "file",
-            accept: ".csv",
-            hidden: true,
-            onChange: (event) => {
-              const file = event.target.files?.[0];
-              if (file) void importCsv(file);
-              event.target.value = "";
+            key: plot.name,
+            type: "button",
+            className: "dr-chip",
+            "data-off": off ? "true" : void 0,
+            onClick: () => setVisible((prev) => off ? [...prev, plot.name] : prev.filter((name) => name !== plot.name))
+          },
+          /* @__PURE__ */ React.createElement("i", { style: { background: COLORS[index % COLORS.length] } }),
+          plot.name
+        );
+      })), /* @__PURE__ */ React.createElement(
+        "div",
+        {
+          className: "dr-plot",
+          ref: wrapRef,
+          onWheel: (event) => {
+            event.preventDefault();
+            zoom(event.deltaY > 0 ? 1.25 : 0.8, viewport.from + (viewport.to - viewport.from) * ratioAt(event.clientX));
+          },
+          onPointerDown: (event) => {
+            dragRef.current = { x: event.clientX, from: viewport.from, to: viewport.to };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          },
+          onPointerUp: (event) => {
+            dragRef.current = void 0;
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          },
+          onPointerMove: (event) => {
+            const ratio = ratioAt(event.clientX);
+            if (dragRef.current) {
+              const span = dragRef.current.to - dragRef.current.from;
+              const rect = wrapRef.current?.getBoundingClientRect();
+              const plotWidth = Math.max(1, (rect?.width ?? 1) - PAD_LEFT - PAD_RIGHT);
+              const moved = (dragRef.current.x - event.clientX) / plotWidth * span;
+              setViewport({
+                from: Math.max(0, dragRef.current.from + moved),
+                to: Math.min(report.duration, dragRef.current.to + moved)
+              });
+              return;
             }
+            setHoverRatio(ratio);
+          },
+          onPointerLeave: () => {
+            dragRef.current = void 0;
+            setHoverRatio(void 0);
           }
-        ), /* @__PURE__ */ React.createElement(
-          "input",
-          {
-            ref: markRef,
-            type: "file",
-            accept: ".csv",
-            hidden: true,
-            onChange: (event) => {
-              const file = event.target.files?.[0];
-              if (file) void importMarks(file);
-              event.target.value = "";
-            }
+        },
+        /* @__PURE__ */ React.createElement("canvas", { ref: canvasRef })
+      ), /* @__PURE__ */ React.createElement("div", { className: "dr-events" }, /* @__PURE__ */ React.createElement("h2", null, "\u4FDD\u7559\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("div", { className: "dr-event-list" }, !report.candidates.length && /* @__PURE__ */ React.createElement("p", { className: "dr-muted" }, "\u8BE5\u62A5\u544A\u6CA1\u6709\u4FDD\u7559\u4E8B\u4EF6"), report.candidates.map((candidate, index) => /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          key: candidate.id,
+          type: "button",
+          className: "dr-event",
+          "aria-selected": index === selected,
+          onClick: () => {
+            setSelected(index);
+            const margin = Math.max(4, (candidate.end - candidate.start) * 1.2);
+            setViewport({ from: Math.max(0, candidate.start - margin), to: Math.min(report.duration, candidate.end + margin) });
           }
-        ), /* @__PURE__ */ React.createElement(
-          "button",
-          {
-            type: "button",
-            className: "ws-btn",
-            disabled: busy === "import",
-            onClick: () => csvRef.current?.click()
-          },
-          busy === "import" ? "\u89E3\u6790\u4E2D\u2026" : "\u5BFC\u5165 CSV"
-        ), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn", onClick: () => markRef.current?.click() }, "\u53E0\u52A0\u4E8B\u4EF6\u8868"))),
-        error && /* @__PURE__ */ React.createElement("p", { className: "ws-error", role: "alert" }, error),
-        !error && notice && /* @__PURE__ */ React.createElement("p", { className: "ws-notice", role: "status" }, notice),
-        /* @__PURE__ */ React.createElement("div", { className: "ws-body" }, /* @__PURE__ */ React.createElement("section", { className: "ws-main" }, /* @__PURE__ */ React.createElement("div", { className: "ws-toolbar" }, /* @__PURE__ */ React.createElement(
-          "button",
-          {
-            type: "button",
-            className: "ws-btn small",
-            disabled: !dataset,
-            onClick: () => setViewport({ from: 0, to: duration || 60 })
-          },
-          "\u5168\u89C8"
-        ), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !dataset, onClick: () => zoom(0.5) }, "\u653E\u5927"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", disabled: !dataset, onClick: () => zoom(2) }, "\u7F29\u5C0F"), /* @__PURE__ */ React.createElement(
-          "button",
-          {
-            type: "button",
-            className: "ws-btn small",
-            disabled: !dataset,
-            onClick: () => pan(-(viewport.to - viewport.from) * 0.3)
-          },
-          "\u2190"
-        ), /* @__PURE__ */ React.createElement(
-          "button",
-          {
-            type: "button",
-            className: "ws-btn small",
-            disabled: !dataset,
-            onClick: () => pan((viewport.to - viewport.from) * 0.3)
-          },
-          "\u2192"
-        ), /* @__PURE__ */ React.createElement("span", { className: "ws-span" }, clock(viewport.from), " \u2013 ", clock(viewport.to), "\uFF08", (viewport.to - viewport.from).toFixed(1), " s\uFF09"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-btn small", onClick: () => setFullscreen((value) => !value) }, fullscreen ? "\u9000\u51FA\u5168\u5C4F" : "\u5168\u5C4F\u770B\u56FE"), markSource && /* @__PURE__ */ React.createElement("span", { className: "ws-badge" }, "\u4E8B\u4EF6\u6E90\uFF1A", markSource, "\uFF08", marks.length, "\uFF09")), dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-channels" }, dataset.tracks.map((track, index) => {
-          const off = hidden.includes(track.name);
-          return /* @__PURE__ */ React.createElement(
-            "button",
-            {
-              key: track.name,
-              type: "button",
-              className: "ws-channel",
-              "data-off": off ? "true" : void 0,
-              draggable: true,
-              onClick: () => setHidden((prev) => off ? prev.filter((name) => name !== track.name) : [...prev, track.name]),
-              onDragStart: (event) => {
-                event.dataTransfer.setData("text/plain", track.name);
-                event.dataTransfer.effectAllowed = "move";
-              },
-              onDragOver: (event) => {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "move";
-              },
-              onDrop: (event) => {
-                event.preventDefault();
-                const dragged = event.dataTransfer.getData("text/plain");
-                if (!dragged || dragged === track.name) return;
-                setOrder((prev) => {
-                  const base = prev.length ? [...prev] : (dataset?.tracks ?? []).map((item) => item.name);
-                  const from = base.indexOf(dragged);
-                  const to = base.indexOf(track.name);
-                  if (from < 0 || to < 0) return base;
-                  base.splice(from, 1);
-                  base.splice(to, 0, dragged);
-                  return base;
-                });
-              },
-              title: off ? "\u70B9\u51FB\u663E\u793A\uFF1B\u62D6\u52A8\u53EF\u6392\u5E8F" : "\u70B9\u51FB\u9690\u85CF\uFF1B\u62D6\u52A8\u53EF\u6392\u5E8F"
-            },
-            /* @__PURE__ */ React.createElement("i", { style: { background: COLORS[index % COLORS.length] } }),
-            track.name
-          );
-        })), dataset && /* @__PURE__ */ React.createElement(
-          OverviewStrip,
-          {
-            dataset,
-            viewport,
-            onSeek: (center) => {
-              const span = viewport.to - viewport.from;
-              const half = span / 2;
-              const from = Math.max(0, Math.min(duration - span, center - half));
-              setViewport({ from, to: from + span });
-            }
-          }
-        ), /* @__PURE__ */ React.createElement("div", { className: "ws-canvas", ref: canvasRef }, !dataset && /* @__PURE__ */ React.createElement("div", { className: "ws-empty" }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round" }, /* @__PURE__ */ React.createElement("path", { d: "M2 13h3l2-6 3 12 2.5-8 2 4h2.5l2-3h3" })), /* @__PURE__ */ React.createElement("b", null, "\u628A CSV \u62D6\u8FDB\u6765\uFF0C\u6216\u70B9\u300C\u5BFC\u5165 CSV\u300D"), /* @__PURE__ */ React.createElement("span", null, "\u6309\u539F\u59CB\u91C7\u6837\u5168\u5206\u8FA8\u7387\u7ED8\u5236\uFF08\u4E0E Detector \u540C\u4E00\u5957\u65F6\u57FA\uFF09\uFF1B\u6EDA\u8F6E\u7F29\u653E\u3001\u62D6\u52A8\u5E73\u79FB")), dataset && shown.length > 0 && /* @__PURE__ */ React.createElement(
-          WaveCanvas,
-          {
-            dataset,
-            tracks: shown,
-            viewport,
-            marks,
-            selected,
-            hoverRatio: hover?.ratio,
-            clock,
-            onZoom: zoom,
-            onPan: pan,
-            onHover: (ratio) => setHover(ratio === void 0 ? void 0 : {
-              ratio,
-              time: viewport.from + (viewport.to - viewport.from) * ratio
-            }),
-            onSelect: focusMark
-          }
-        )), /* @__PURE__ */ React.createElement("div", { className: "ws-list-head" }, /* @__PURE__ */ React.createElement("h2", null, "\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", { className: "ws-legend" }, [...legend.entries()].map(([key, count]) => /* @__PURE__ */ React.createElement("em", { key, className: "ws-chip ws-chip-" + (key || "unknown") }, CLASS_LABEL[key] ?? key, " ", count)), marks.length === 0 && /* @__PURE__ */ React.createElement("em", { className: "ws-chip" }, "\u672A\u53E0\u52A0"))), /* @__PURE__ */ React.createElement("div", { className: "ws-list" }, !marks.length && /* @__PURE__ */ React.createElement("p", { className: "ws-list-empty" }, "\u70B9\u300C\u53E0\u52A0\u4E8B\u4EF6\u8868\u300D\u8BFB\u5165 Detector \u7684 ", /* @__PURE__ */ React.createElement("code", null, "reviewed_events.csv"), "\u3002"), marks.map((mark, index) => /* @__PURE__ */ React.createElement(
-          "button",
-          {
-            key: index,
-            type: "button",
-            className: "ws-event",
-            "aria-selected": index === selected,
-            onClick: () => focusMark(index)
-          },
-          /* @__PURE__ */ React.createElement("span", { className: "ws-event-time" }, clock(mark.start), "\u2013", clock(mark.end)),
-          /* @__PURE__ */ React.createElement("span", { className: "ws-event-type" }, mark.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : mark.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : mark.type, /* @__PURE__ */ React.createElement("em", { className: "ws-chip small ws-chip-" + (mark.durationClass || "unknown") }, CLASS_LABEL[mark.durationClass] ?? "\u672A\u5206\u7C7B"), mark.cause === "device_associated" && /* @__PURE__ */ React.createElement("em", { className: "ws-chip small ws-chip-device" }, "\u8BBE\u5907\u76F8\u5173")),
-          /* @__PURE__ */ React.createElement("span", { className: "ws-event-dur" }, mark.duration.toFixed(1), " s")
-        )))), /* @__PURE__ */ React.createElement("aside", { className: "ws-panel", "aria-label": "\u4E8B\u4EF6\u8BE6\u60C5" }, !current && /* @__PURE__ */ React.createElement("div", { className: "ws-panel-empty" }, /* @__PURE__ */ React.createElement("b", null, "\u672A\u9009\u62E9\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("span", null, "\u70B9\u753B\u5E03\u4E0A\u7684\u8272\u5757\u6216\u4E0B\u65B9\u5217\u8868\u91CC\u7684\u4EFB\u610F\u4E00\u6761\uFF0C\u56FE\u4F1A\u8DF3\u5230\u8BE5\u6BB5\u5E76\u663E\u793A\u5B57\u6BB5\u3002")), current && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "ws-panel-head" }, /* @__PURE__ */ React.createElement("h2", null, current.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : current.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : current.type), /* @__PURE__ */ React.createElement("p", null, current.raw.candidate_id ?? "\u2014")), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u8D77\u70B9"), /* @__PURE__ */ React.createElement("dd", null, current.start.toFixed(2), " s \xB7 ", clock(current.start))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u7EC8\u70B9"), /* @__PURE__ */ React.createElement("dd", null, current.end.toFixed(2), " s \xB7 ", clock(current.end))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F"), /* @__PURE__ */ React.createElement("dd", null, current.duration.toFixed(1), " s")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F\u5206\u7C7B"), /* @__PURE__ */ React.createElement("dd", null, CLASS_LABEL[current.durationClass] ?? current.durationClass ?? "\u2014")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u5F52\u56E0"), /* @__PURE__ */ React.createElement("dd", null, current.cause === "device_associated" ? "device_associated\uFF08\u4F34\u968F\u8BBE\u5907\u53D8\u5316\uFF09" : current.cause || "\u2014"))), current.flags.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "ws-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u53EF\u6838\u67E5\u6807\u8BB0"), /* @__PURE__ */ React.createElement("div", { className: "ws-flags" }, current.flags.map((flag) => /* @__PURE__ */ React.createElement("span", { key: flag, className: "ws-flag" }, flag)))), /* @__PURE__ */ React.createElement("div", { className: "ws-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u5176\u4F59\u5B57\u6BB5"), /* @__PURE__ */ React.createElement("dl", { className: "ws-kv" }, Object.entries(current.raw).filter(([key]) => !["type", "start_s", "end_s", "duration_s", "duration_class", "cause", "candidate_id", "quality_flags", "review_flags"].includes(key)).filter(([, value]) => value !== "").slice(0, 14).map(([key, value]) => /* @__PURE__ */ React.createElement("div", { key }, /* @__PURE__ */ React.createElement("dt", null, key), /* @__PURE__ */ React.createElement("dd", null, value)))))), /* @__PURE__ */ React.createElement("p", { className: "ws-foot" }, "\u68C0\u6D4B\u4E0E\u7ED3\u8BBA\u6765\u81EA Detector V31\uFF1B\u672C\u5DE5\u5177\u53EA\u8D1F\u8D23\u753B\u56FE\u4E0E\u53E0\u52A0\u6807\u8BB0\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E\u3002")))
-      );
+        },
+        /* @__PURE__ */ React.createElement("span", { className: "dr-event-time" }, clock(candidate.start), "\u2013", clock(candidate.end)),
+        /* @__PURE__ */ React.createElement("span", { className: "dr-event-type" }, candidate.type === "near_absent" ? "\u6C14\u6D41\u8FD1\u4E4E\u6D88\u5931" : candidate.type === "reduced" ? "\u6C14\u6D41\u51CF\u5F31" : candidate.type, /* @__PURE__ */ React.createElement("em", null, CLASS_LABEL[candidate.durationClass] ?? "\u672A\u5206\u7C7B"), candidate.cause === "device_associated" && /* @__PURE__ */ React.createElement("em", { className: "device" }, "\u8BBE\u5907\u76F8\u5173")),
+        /* @__PURE__ */ React.createElement("span", { className: "dr-event-dur" }, (candidate.end - candidate.start).toFixed(1), " s")
+      ))))), /* @__PURE__ */ React.createElement("aside", { className: "dr-panel" }, !report && /* @__PURE__ */ React.createElement("p", { className: "dr-muted" }, "\u5BFC\u5165 Detector \u5BA1\u6838\u76EE\u5F55\u91CC\u7684 ", /* @__PURE__ */ React.createElement("code", null, "comparison.html"), " \u5373\u53EF\u67E5\u770B\u3002"), report && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("dl", { className: "dr-kv" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u8BB0\u5F55"), /* @__PURE__ */ React.createElement("dd", null, report.name)), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F"), /* @__PURE__ */ React.createElement("dd", null, clock(report.duration))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u901A\u9053"), /* @__PURE__ */ React.createElement("dd", null, report.plots.length))), funnel && /* @__PURE__ */ React.createElement("div", { className: "dr-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u51C6\u5165\u6F0F\u6597"), /* @__PURE__ */ React.createElement("dl", { className: "dr-kv" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u7B5B\u67E5\u7EBF\u7D22"), /* @__PURE__ */ React.createElement("dd", null, String(funnel.screening_leads ?? "\u2014"))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u51C6\u5165"), /* @__PURE__ */ React.createElement("dd", null, String(funnel.admitted ?? "\u2014"))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u51C6\u5165\u9636\u6BB5\u6392\u9664"), /* @__PURE__ */ React.createElement("dd", null, String(funnel.excluded_at_admission ?? "\u2014"))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u4FDD\u7559\u4E8B\u4EF6"), /* @__PURE__ */ React.createElement("dd", null, String(funnel.retained_events ?? "\u2014"))))), current && /* @__PURE__ */ React.createElement("div", { className: "dr-group" }, /* @__PURE__ */ React.createElement("h3", null, "\u4E8B\u4EF6 ", current.id), /* @__PURE__ */ React.createElement("dl", { className: "dr-kv" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u8D77\u6B62"), /* @__PURE__ */ React.createElement("dd", null, current.start.toFixed(2), " \u2013 ", current.end.toFixed(2), " s")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F"), /* @__PURE__ */ React.createElement("dd", null, (current.end - current.start).toFixed(1), " s")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u65F6\u957F\u5206\u7C7B"), /* @__PURE__ */ React.createElement("dd", null, CLASS_LABEL[current.durationClass] ?? current.durationClass)), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u5F52\u56E0"), /* @__PURE__ */ React.createElement("dd", null, current.cause || "\u2014")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u72B6\u6001"), /* @__PURE__ */ React.createElement("dd", null, current.status || "\u2014")), typeof current.raw.flow_excursion_remaining_fraction === "number" && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u5269\u4F59\u5E45\u5EA6"), /* @__PURE__ */ React.createElement("dd", null, (Number(current.raw.flow_excursion_remaining_fraction) * 100).toFixed(0), "%")), typeof current.raw.max_leak === "number" && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u6F0F\u6C14\u5CF0\u503C"), /* @__PURE__ */ React.createElement("dd", null, String(current.raw.max_leak))), current.raw.reason ? /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, "\u7406\u7531"), /* @__PURE__ */ React.createElement("dd", null, String(current.raw.reason))) : null))), /* @__PURE__ */ React.createElement("p", { className: "dr-foot" }, "\u68C0\u6D4B\u4E0E\u7ED3\u8BBA\u6765\u81EA Detector\uFF1B\u5DE5\u7A0B\u6CE2\u5F62\u8BC1\u636E\uFF0C\u4E0D\u4F5C\u8BCA\u65AD\u4F9D\u636E\u3002")));
     }
 
     // src/studio.css
@@ -1449,7 +987,48 @@ window.__ModuleLoader__.load({
     @media (max-width: 1280px) {
       .waveform-studio .ws-panel { display: none; }
       .waveform-studio .ws-body { grid-template-columns: minmax(0, 1fr); }
-    }`;
+    }
+    /* Detector \u62A5\u544A\u67E5\u770B\u5668 */
+    .dr { --dr-border:#dfede5; --dr-surface:#fff; --dr-surface2:#f6fbf8; --dr-ink:#173a2e; --dr-soft:#4f6a61; --dr-muted:#6e8578; --dr-faint:#8fa89a; --dr-accent:#2f7d6b; --dr-soft-bg:#ddefe4;
+      display:flex; flex-direction:column; gap:10px; height:100%; min-height:0; padding:20px 24px 24px;
+      background:transparent; color:var(--dr-ink); font:13px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif; box-sizing:border-box }
+    .dr * { box-sizing:border-box }
+    .dr-head { display:flex; align-items:flex-start; gap:16px; flex-wrap:wrap }
+    .dr-head h1 { margin:0; font-size:18px; font-weight:650; letter-spacing:-.2px }
+    .dr-head p { margin:3px 0 0; color:var(--dr-muted); font-size:11.5px }
+    .dr-actions { margin-left:auto; display:flex; gap:8px }
+    .dr-btn { height:30px; padding:0 12px; border:1px solid #c4dacc; border-radius:8px; background:#fff; color:var(--dr-soft); font-size:12.5px; cursor:pointer }
+    .dr-btn.small { height:26px; padding:0 9px; font-size:11.5px }
+    .dr-btn:hover { border-color:var(--dr-accent); color:var(--dr-accent) }
+    .dr-error { margin:0; padding:8px 12px; border-radius:8px; background:#fbeae7; color:#c0392b; font-size:12px }
+    .dr-status { margin:0; padding:8px 12px; border-radius:8px; background:var(--dr-surface2); color:var(--dr-soft); font-size:12px }
+    .dr-toolbar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:7px 12px; border:1px solid var(--dr-border); border-radius:10px; background:var(--dr-surface) }
+    .dr-span { margin-left:6px; color:var(--dr-muted); font-size:11px; font-family:Consolas,monospace }
+    .dr-channels { display:flex; gap:6px; flex-wrap:wrap }
+    .dr-chip { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px 0 7px; border:1px solid var(--dr-border); border-radius:999px; background:#fff; color:var(--dr-soft); font-size:11.5px; cursor:pointer }
+    .dr-chip i { width:8px; height:8px; border-radius:50%; flex:none }
+    .dr-chip[data-off='true'] { opacity:.42 }
+    .dr-plot { flex:1; min-height:0; overflow-y:auto; border:1px solid var(--dr-border); border-radius:10px; background:#fff; padding:6px 8px; touch-action:none; cursor:crosshair }
+    .dr-plot canvas { display:block; width:100% }
+    .dr-events { flex:none; max-height:170px; overflow:auto; border:1px solid var(--dr-border); border-radius:10px; background:#fff }
+    .dr-events h2 { margin:0; padding:8px 12px; border-bottom:1px solid var(--dr-border); font-size:11px; font-weight:600; letter-spacing:.05em; color:var(--dr-muted); background:var(--dr-surface2) }
+    .dr-event { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px; width:100%; padding:8px 12px; border:0; border-bottom:1px solid var(--dr-border); background:transparent; text-align:left; cursor:pointer }
+    .dr-event:hover { background:var(--dr-surface2) }
+    .dr-event[aria-selected='true'] { background:rgba(47,125,107,.08); box-shadow:inset 3px 0 0 var(--dr-accent) }
+    .dr-event-time { font-family:Consolas,monospace; font-size:11px; color:var(--dr-muted) }
+    .dr-event-type { font-size:12.5px; color:var(--dr-ink); display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+    .dr-event-type em { font-style:normal; font-size:10px; padding:1px 6px; border-radius:999px; background:var(--dr-soft-bg); color:var(--dr-accent) }
+    .dr-event-type em.device { background:#fdf3e0; color:#b7791f }
+    .dr-event-dur { font-family:Consolas,monospace; font-size:11px; color:var(--dr-muted) }
+    .dr-panel { flex:none; border:1px solid var(--dr-border); border-radius:10px; background:#fff; padding:10px 14px; max-height:38%; overflow:auto }
+    .dr-kv { margin:0; display:grid; gap:5px }
+    .dr-kv > div { display:flex; gap:10px; font-size:11.5px }
+    .dr-kv dt { flex:none; width:88px; color:var(--dr-muted) }
+    .dr-kv dd { margin:0; min-width:0; color:var(--dr-soft); word-break:break-word }
+    .dr-group { margin-top:10px; padding-top:8px; border-top:1px solid var(--dr-border) }
+    .dr-group h3 { margin:0 0 6px; font-size:10.5px; letter-spacing:.08em; font-weight:600; color:var(--dr-faint) }
+    .dr-muted { margin:0; color:var(--dr-faint); font-size:11.5px }
+    .dr-foot { margin:10px 0 0; padding-top:8px; border-top:1px solid var(--dr-border); color:var(--dr-faint); font-size:10px }`;
 
     // src/entry.tsx
     var PANEL_ID = "plugin-tool-waveform-studio";
@@ -1476,14 +1055,14 @@ window.__ModuleLoader__.load({
         name: "main",
         key: PANEL_ID,
         locale: LOCALE
-      }, () => /* @__PURE__ */ React.createElement(WaveformStudio, null)));
+      }, () => /* @__PURE__ */ React.createElement(DetectorReport, null)));
       ctx.inject(["somnusTools"], (scope) => {
         const registry = scope.get("somnusTools");
         if (!registry) return;
         ctx.effect(() => registry.register({
           id: "waveform-studio",
-          title: "\u6CE2\u5F62\u67E5\u770B\u5668\uFF08\u65B0\u7248\uFF09",
-          hint: "\u624B\u52A8\u5BFC\u5165 CSV\uFF0C\u9010\u4E8B\u4EF6\u67E5\u770B\u8BC1\u636E",
+          title: "Detector \u62A5\u544A",
+          hint: "\u5BFC\u5165 Detector \u62A5\u544A\uFF0C\u591A\u901A\u9053\u770B\u56FE\u4E0E\u4E8B\u4EF6\u8BC1\u636E",
           prereq: "files",
           icon: "wave",
           panelKey: PANEL_ID,

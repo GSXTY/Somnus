@@ -11,7 +11,7 @@
  *
  * JSX 走 esbuild 经典转换，React 由 build.mjs 生成的 factory 提供。
  */
-import { WaveformStudio } from './WaveformStudio'
+import { DetectorReport } from './DetectorReport'
 import studioCss from './studio.css'
 
 const PANEL_ID = 'plugin-tool-waveform-studio'
@@ -53,15 +53,15 @@ export function apply(ctx: ClientContext): void {
     name: 'main',
     key: PANEL_ID,
     locale: LOCALE,
-  }, () => <WaveformStudio />))
+  }, () => <DetectorReport />))
 
   ctx.inject(['somnusTools'], scope => {
     const registry = scope.get('somnusTools') as ToolRegistryLike | undefined
     if (!registry) return
     ctx.effect(() => registry.register({
       id: 'waveform-studio',
-      title: '波形查看器（新版）',
-      hint: '手动导入 CSV，逐事件查看证据',
+      title: 'Detector 报告',
+      hint: '导入 Detector 报告，多通道看图与事件证据',
       prereq: 'files',
       icon: 'wave',
       panelKey: PANEL_ID,
