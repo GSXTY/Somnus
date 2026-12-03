@@ -140,3 +140,35 @@ test('reviewed public DevTools exception is hash-bound and never suppresses anot
   const injected=Buffer.concat([bytes,Buffer.from('-----BEGIN PRIVATE KEY-----')]);
   assert.ok(lintPayloadText(name,injected,'asar').includes('private-key'));
 });
+
+
+test('CI lint review artifact contains only the public DevTools manifest and issue-manager chunks',async()=>{
+  const workflow=await readFile(new URL('../.github/workflows/beta-installer.yml',import.meta.url),'utf8');
+  const review=workflow.slice(workflow.indexOf('      - name: Preserve public DevTools lint review inputs'));
+  assert.ok(review.includes('if: always()'));
+  assert.ok(review.includes('name: beta-public-devtools-lint-review'));
+  const paths=review.split('path: |')[1].split('if-no-files-found:')[0].trim().split('\n').map(line=>line.trim());
+  assert.deepEqual(paths,[
+    '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/resource-manifest.json',
+    '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/chunks/issues_manager-*.js',
+  ]);
+  assert.ok(workflow.includes('/packages/experimental/inspector/lib/devtools'));
+  assert.ok(!review.includes('app.asar'));
+});
+
+
+test('PR source compilation automatically preserves the same bounded public lint review inputs',async()=>{
+  const workflow=await readFile(new URL('../.github/workflows/source-build.yml',import.meta.url),'utf8');
+  assert.ok(workflow.includes('pull_request:'));
+  assert.ok(workflow.includes("- '.github/workflows/source-build.yml'"));
+  const review=workflow.slice(workflow.indexOf('      - name: Preserve public DevTools lint review inputs'));
+  assert.ok(review.includes('if: always()'));
+  assert.ok(review.includes('name: source-public-devtools-lint-review'));
+  const paths=review.split('path: |')[1].split('if-no-files-found:')[0].trim().split('\n').map(line=>line.trim());
+  assert.deepEqual(paths,[
+    '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/resource-manifest.json',
+    '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/chunks/issues_manager-*.js',
+  ]);
+  assert.ok(!review.includes('app.asar'));
+});
+
