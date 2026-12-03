@@ -46,7 +46,9 @@ class FastAPIHostTests(unittest.TestCase):
             self.assertIn(marker, response.text, route)
         for route in ('/events?embedded=1', '/index.html'):
             self.assertEqual(self.client.get(route).status_code, 410, route)
-        for route in ('/viewer.js', '/annotation-model.js', '/ui/events.css', '/api/meta'):
+        # Retired viewer assets/API must stay absent after deleting their source.
+        # The current Detector API remains registered in the health/OpenAPI test.
+        for route in ('/viewer.js', '/annotation-model.js', '/ui/events.css', '/api/meta', '/api/scan-history'):
             self.assertEqual(self.client.get(route).status_code, 404, route)
         import re
         assets = re.findall(r'(?:src|href)="(/workbench-assets/[^\"]+)"', self.client.get('/').text)

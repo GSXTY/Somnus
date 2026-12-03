@@ -41,6 +41,8 @@ jobs:
       - name: Install locked UI dependencies
         working-directory: page_design/frontend
         run: pnpm install --frozen-lockfile
+      - name: Install Python regression dependencies
+        run: python -m pip install -r requirements-test.txt
       - name: Check source and run regression tests
         run: python -B tools/source_checks.py
 

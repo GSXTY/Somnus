@@ -1,16 +1,13 @@
 from contextlib import closing, redirect_stdout
 from datetime import datetime
-import hashlib
 from io import BytesIO
 import json
 import re
 from pathlib import Path
 import struct
 import tempfile
-import types
 import unittest
 import uuid
-import zipfile
 import zlib
 from unittest.mock import patch
 
@@ -150,26 +147,36 @@ class FeedbackV2Tests(unittest.TestCase):
         second = self.store.issues(self.bob, {'limit': '10', 'offset': '10'})
         self.assertEqual((len(first['items']), len(second['items']), first['total']), (10, 2, 12))
 
-    def test_real_v1_archive_migration_preserves_hash_report_raw_and_old_client_replay(self):
-        archive = Path(__file__).resolve().parents[1] / 'storage/gateway-linux/feedback/somnus-gateway-feedback.zip'
-        if not archive.is_file(): self.skipTest('Pinned v1 source archive is needed for the real-upgrade integration check')
-        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), 'd73b7b57ed44f97d12fc1a41634c4a18d9f5479910fc509b24171fd05950d722')
-        with zipfile.ZipFile(archive) as pinned:
-            source = pinned.read('app/data_gateway/feedback.py')
-        legacy = types.ModuleType('feedback_v1_fixture')
-        exec(compile(source, '<pinned-feedback-v1>', 'exec'), legacy.__dict__)
+    def test_schema1_fixture_migration_preserves_hash_report_raw_and_old_client_replay(self):
+        # Explicit synthetic schema-1 fixture: no ignored archive or developer files.
         path = Path(self.temp.name) / 'legacy.sqlite3'
         timestamp = [week_bounds('2026-11-23')[2] + 10]
-        old = legacy.Feedback(path, self.accounts, clock=lambda: timestamp[0])
+        seed = Feedback(path, self.accounts, clock=lambda: timestamp[0])
         body = self.body(); body.update(category='other')
-        issue = old.create(self.alice, body)['issue']
+        issue = seed.create(self.alice, body)['issue']
         timestamp[0] += 20
-        old.set_status(self.alice, issue['id'], 'resolved')
+        seed.set_status(self.alice, issue['id'], 'resolved')
         timestamp[0] = self.now
-        old.generate_week('2026-11-23')
-        with old._db() as db:
-            before = dict(db.execute('SELECT * FROM feedback_issues').fetchone())
+        seed.generate_week('2026-11-23')
+        columns = ('id', 'client_id', 'payload_hash', 'owner_id', 'owner_username', 'owner_display_name',
+                   'title', 'summary', 'category', 'product', 'source', 'status', 'classification',
+                   'raw_text', 'source_name', 'raw_bytes', 'created_at', 'updated_at')
+        with seed._db(write=True) as db:
+            before = {key: db.execute('SELECT * FROM feedback_issues').fetchone()[key] for key in columns}
             report_json = db.execute('SELECT report_json FROM feedback_reports').fetchone()[0]
+            db.execute("""CREATE TABLE fixture_v1 (
+                id TEXT PRIMARY KEY, client_id TEXT NOT NULL, payload_hash TEXT NOT NULL,
+                owner_id TEXT NOT NULL, owner_username TEXT NOT NULL, owner_display_name TEXT NOT NULL,
+                title TEXT NOT NULL, summary TEXT NOT NULL, category TEXT NOT NULL, product TEXT NOT NULL,
+                source TEXT NOT NULL, status TEXT NOT NULL, classification TEXT NOT NULL,
+                raw_text TEXT NOT NULL, source_name TEXT NOT NULL, raw_bytes INTEGER NOT NULL,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(owner_id,client_id))""")
+            names = ','.join(columns)
+            db.execute('INSERT INTO fixture_v1(' + names + ') SELECT ' + names + ' FROM feedback_issues')
+            db.execute('DROP TABLE feedback_issues')
+            db.execute('ALTER TABLE fixture_v1 RENAME TO feedback_issues')
+            db.execute('DROP TABLE feedback_attachments')
+            db.execute('PRAGMA user_version=1')
         migrated = Feedback(path, self.accounts, clock=lambda: self.now)
         with migrated._db() as db:
             after = dict(db.execute('SELECT * FROM feedback_issues').fetchone())
@@ -182,11 +189,10 @@ class FeedbackV2Tests(unittest.TestCase):
         self.assertFalse(replay['created']); self.assertEqual(replay['issue']['id'], issue['id'])
         migrated.manage(self.admin, issue['id'], {'priority': 'P0', 'assignee_id': self.bob_user['id'], 'archived': True})
         self.assertFalse(migrated.create(self.alice, body)['created'])
-        with self.assertRaises(ValueError): legacy.Feedback(path, self.accounts)
 
     def test_rollback_compatibility_snippet_disables_old_code_without_reverting_new_data(self):
-        script = Path(__file__).resolve().parents[1] / 'storage/gateway-linux/feedback-v2/templates/upgrade-feedback-v2.sh'
-        if not script.is_file(): self.skipTest('Deployment template is not available')
+        script = Path(__file__).resolve().parents[1] / 'deploy/gateway-linux/feedback-v2/templates/upgrade-feedback-v2.sh'
+        self.assertTrue(script.is_file(), 'Tracked deployment template is required')
         snippets = re.findall(r"<<'PY'\n(.*?)\nPY(?:\n|$)", script.read_text(encoding='utf-8'), re.S)
         snippet = next(value for value in snippets if 'incompatible = db.execute' in value)
         issue = self.create()

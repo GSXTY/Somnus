@@ -1,6 +1,5 @@
 # Somnus 当前运行时与插件边界
 
-本文描述 Windows 探索版当前平台实现。业务功能的历史架构说明保留在 [AGENT_PLATFORM_PLAN.md](AGENT_PLATFORM_PLAN.md)，不作为当前运行时完整规格。升级及候选审查步骤见 [PLATFORM_UPGRADE_GATE.md](PLATFORM_UPGRADE_GATE.md)。
 
 ## 模块责任
 

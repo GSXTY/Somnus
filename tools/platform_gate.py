@@ -37,7 +37,7 @@ def fingerprint():
                 if path.is_symlink():
                     raise ValueError('Source fingerprint does not follow symlinks')
                 rows[path.relative_to(ROOT).as_posix()] = digest(path)
-    for name in ('app_version.py', 'build_electron.py', 'build_windows.py', 'build_macos.py', 'requirements.txt', 'requirements-electron.txt', 'requirements-build.txt', 'launcher.py', 'AGENTS.md'):
+    for name in ('app_version.py', 'build_electron.py', 'requirements.txt', 'requirements-electron.txt', 'requirements-build.txt', 'launcher.py', 'AGENTS.md'):
         path = ROOT / name
         if path.exists():
             rows[name] = digest(path)

@@ -1,6 +1,6 @@
 # YA70 业务巡检前端
 
-React 18 + TypeScript + Ant Design 5 + ECharts 5；全部依赖本地打包，不使用外部 CDN。业务接口与口径以 `../../docs/WORKBENCH_IMPLEMENTATION_CONTRACT.md` 为准。
+React 18 + TypeScript + Ant Design 5 + ECharts 5；全部依赖本地打包，不使用外部 CDN。业务接口与口径以 `../../docs/WORKBENCH_RUNBOOK.md` 为准。
 
 在本目录运行 `pnpm install --frozen-lockfile` 安装依赖，使用 `pnpm test` 运行测试，使用 `pnpm build` 构建。产物输出到 `../web`，静态资源路径前缀为 `/workbench-assets/`。
 

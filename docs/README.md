@@ -1,21 +1,17 @@
 # 文档索引
 
-先阅读[项目说明](../README.md)、[源码地图](../SOURCE_MAP.md)和[协作流程](../CONTRIBUTING.md)。
+先阅读[项目说明](../README.md)、[源码地图](../SOURCE_MAP.md)、[使用指南](../USER_GUIDE.md)和[协作流程](../CONTRIBUTING.md)。源码与已发布安装包的状态分开记录，不能将源码测试当作实际安装或生产部署验收。
 
-| 任务 | 说明 |
+| 任务 | 入口 |
 | --- | --- |
-| 从固定上游源码编译桌面 | [SOURCE_BUILD.md](SOURCE_BUILD.md) |
-| 构建与打包 | [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)、[RELEASING_BETA.md](RELEASING_BETA.md) |
-| 隔离构建产物和个人数据 | [DEVELOPMENT_STORAGE.md](DEVELOPMENT_STORAGE.md) |
-| 部署可选 Linux 网关 | [DATA_GATEWAY.md](DATA_GATEWAY.md)、`../storage/gateway-linux/templates/` |
-| 配置服务器私有反馈 AI | [FEEDBACK_AI_QUICKSTART.md](FEEDBACK_AI_QUICKSTART.md) |
-| 生成服务器 AI 周报 | [WEEKLY_FEEDBACK_AI_QUICKSTART.md](WEEKLY_FEEDBACK_AI_QUICKSTART.md) |
-| 现有检测器集成 | [DETECTOR_V31_INTEGRATION.md](DETECTOR_V31_INTEGRATION.md) |
+| 固定上游源码编译 | [SOURCE_BUILD.md](SOURCE_BUILD.md) |
+| 构建和内测打包 | [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)、[RELEASING_BETA.md](RELEASING_BETA.md) |
+| 外置构建产物和个人数据 | [DEVELOPMENT_STORAGE.md](DEVELOPMENT_STORAGE.md) |
+| Linux 网关源码及历史升级合同 | [deploy/gateway-linux](../deploy/gateway-linux/README.md) |
+| 网关配置与权限 | [DATA_GATEWAY.md](DATA_GATEWAY.md) |
+| 服务器反馈 AI | [FEEDBACK_AI_QUICKSTART.md](FEEDBACK_AI_QUICKSTART.md)、[FEEDBACK_AI.md](FEEDBACK_AI.md) |
+| 服务器 AI 周报 | [WEEKLY_FEEDBACK_AI_QUICKSTART.md](WEEKLY_FEEDBACK_AI_QUICKSTART.md)、[WEEKLY_FEEDBACK_AI.md](WEEKLY_FEEDBACK_AI.md) |
+| 当前专家检测工具 | [DETECTOR_V31_INTEGRATION.md](DETECTOR_V31_INTEGRATION.md) |
+| 可选 Dot 中继实验 | [DOT_RELAY.md](DOT_RELAY.md) |
 
-设计计划、迁移说明和研究记录描述各自时期的范围，可能早于当前桌面；实际构建以源码、测试和 CI 为准。部署模板是源码；生成 ZIP、私密配置、个人资料和数据库不是。
-
-## 历史与版本说明
-
-- [RELEASE_NOTES.md](../RELEASE_NOTES.md) 记录已发布版本；目前记录的公开安装包是 beta.9，不代表当前源码已全部发布。
-- [USER_GUIDE.md](../USER_GUIDE.md) 是 beta.4 使用手册，旧截图、菜单与 macOS 说明属于历史参考；安装以当前发行说明和管理员指引为准。
-- [README-PROJECT.md](../README-PROJECT.md) 只是本地工作区到主 README 的简短指引，不是另一套构建流程。
+[RELEASE_NOTES.md](../RELEASE_NOTES.md) 保留已发布版本记录。旧检测算法、旧 Electron 迁移草稿和机器特定整理记录已退役，其原始证据仍在 Git 历史，不复制成第二套历史文档。当前工程候选标准、数据权限、统计口径与第三方许可证继续保留。

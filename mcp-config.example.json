@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "respiratory-local": {
-      "command": "python",
-      "args": ["C:/path/to/Data_analyzer/mcp_launcher.py"]
-    }
-  }
-}

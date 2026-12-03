@@ -51,6 +51,9 @@ importers:
       '@types/react-dom':
         specifier: 18.3.5
         version: 18.3.5(@types/react@18.3.18)
+      esbuild:
+        specifier: 0.24.2
+        version: 0.24.2
       terser:
         specifier: 5.37.0
         version: 5.37.0

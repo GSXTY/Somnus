@@ -12,7 +12,7 @@
 | 本机前端/宿主更新 | `python -B tools/rebuild_next.py --frontend` | 更新已有 `app/resources`，备份 ASAR；不生成安装包 |
 | 完整 Windows 程序 staging | `build_electron.py` 加 `--next-extracted` / `--next-installer` | 冻结 Python 后端、组合固定 DSH Next 和 Somnus 覆盖层，生成待验收程序目录 |
 
-当前桌面界面来自 `desktop/dsh_next/client`，宿主来自 `desktop/dsh_next/host`；`page_design/frontend/src` 提供共享 React 界面。不能直接用旧 `build_windows.py`、旧 Electron 默认壳或已删除的旧 CI 工作流替代当前 Next 程序。
+当前桌面界面来自 `desktop/dsh_next/client`，宿主来自 `desktop/dsh_next/host`；`page_design/frontend/src` 提供共享 React 界面。不能直接用旧 `tools/build/build_windows.py`、旧 Electron 默认壳或已删除的旧 CI 工作流替代当前 Next 程序。
 
 ## 环境和依赖
 

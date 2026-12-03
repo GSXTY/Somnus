@@ -5,6 +5,8 @@ data/
 *.pyc
 .build-deps/
 build/
+!/tools/build/
+!/tools/build/*.py
 dist/
 release/
 .release-tools/
@@ -41,11 +43,10 @@ page_design/web/
 # Local runtime, browser profiles, generated packages and private working data.
 /p/
 /storage/*
-!/storage/gateway-linux/
-/storage/gateway-linux/**/app/
-/storage/gateway-linux/**/*.zip
-/storage/gateway-linux/**/SHA256SUMS
-/storage/gateway-linux/*/sql-tables.txt
+/deploy/gateway-linux/**/app/
+/deploy/gateway-linux/**/*.zip
+/deploy/gateway-linux/**/SHA256SUMS
+/deploy/gateway-linux/*/sql-tables.txt
 /docs/previews/
 # Design-review screenshots are local artifacts and may show account data.
 /docs/design/*.png
