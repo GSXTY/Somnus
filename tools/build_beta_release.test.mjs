@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import test from 'node:test';
 import {allowedRuntimePath,forbiddenPath,lintText,lintPayloadText,releaseNames,updateMetadata,MAX_INSTALLER_BYTES,
-  inventory,stageRuntime,verifyStaged,sha,assertIndependent} from './build_beta_release.mjs';
+  inventory,stageRuntime,verifyStaged,sha,assertIndependent,validatePublicLintPolicy,readPrepackagedElectronVersion} from './build_beta_release.mjs';
 import {readArchive} from '../desktop/dsh_next/release-preview.mjs';
 
 const version='0.3.0-beta.10';
@@ -128,15 +128,110 @@ test('manual CI performs an actual source build and NSIS artifact build without 
   assert.ok(!workflow.includes('publish-draft'));assert.ok(!workflow.includes('GH_TOKEN'));assert.ok(!workflow.includes('--candidate-receipt'));
 });
 
-const installedArchive=new URL('../app/resources/app.asar',import.meta.url);
-test('reviewed public DevTools exception is hash-bound and never suppresses another secret class',{skip:!existsSync(installedArchive)},async()=>{
-  const policy=JSON.parse(await readFile(new URL('../desktop/dsh_next/release-lint-allowlist.json',import.meta.url),'utf8'));
-  const entries=Object.entries(policy.files);assert.equal(entries.length,1);
-  const [qualified,entry]=entries[0],name=qualified.slice('asar:'.length);
-  assert.deepEqual(entry.codes,['url-credentials']);assert.match(entry.public_source,/ChromeDevTools/);
-  const archive=await readArchive(installedArchive),bytes=await archive.read(name);
-  assert.ok(lintText(bytes.toString()).includes('url-credentials'));assert.deepEqual(lintPayloadText(name,bytes,'asar'),[]);
-  assert.ok(lintPayloadText(name,Buffer.concat([bytes,Buffer.from(' ')]),'asar').includes('url-credentials'));
-  const injected=Buffer.concat([bytes,Buffer.from('-----BEGIN PRIVATE KEY-----')]);
-  assert.ok(lintPayloadText(name,injected,'asar').includes('private-key'));
+test('public lint policy fails closed for unknown classes, wildcard paths and malformed digests',()=>{
+  const entry={sha256:'a'.repeat(64),codes:['url-credentials'],public_source:'https://example.invalid/public-source',reason:'Reviewed public example'};
+  assert.doesNotThrow(()=>validatePublicLintPolicy({schema_version:1,files:{'asar:public/file.js':entry}}));
+  for(const codes of [['provider-key'],['github-token'],['unknown'],[],['url-credentials','url-credentials']])
+    assert.throws(()=>validatePublicLintPolicy({schema_version:1,files:{'asar:public/file.js':{...entry,codes}}}),/Invalid/);
+  assert.doesNotThrow(()=>validatePublicLintPolicy({schema_version:1,files:{'file:resources/public/file.js':entry}}));
+  for(const name of ['asar:public/*.js','asar:../file.js','file:public/file.js','unknown:resources/file.js','asar:'])
+    assert.throws(()=>validatePublicLintPolicy({schema_version:1,files:{[name]:entry}}),/Invalid/);
+  assert.throws(()=>validatePublicLintPolicy({schema_version:1,files:{'asar:public/file.js':{...entry,sha256:'invalid'}}}),/Invalid/);
 });
+
+async function assertReviewedBytes(qualified,entry,bytes){
+  const separator=qualified.indexOf(':'),scope=qualified.slice(0,separator),name=qualified.slice(separator+1);
+  assert.deepEqual(lintText(bytes.toString()).sort(),[...entry.codes].sort(),qualified);
+  assert.deepEqual(lintPayloadText(name,bytes,scope),[],qualified);
+  assert.deepEqual(lintPayloadText(name,bytes,scope==='asar'?'file':'asar').sort(),[...entry.codes].sort(),qualified+' wrong scope');
+  assert.deepEqual(lintPayloadText(name+'.other',bytes,scope).sort(),[...entry.codes].sort(),qualified+' wrong path');
+  assert.ok(lintPayloadText(name,Buffer.concat([bytes,Buffer.from(' ')]),scope).length>0,qualified);
+  for(const injected of ['-----BEGIN PRIVATE KEY-----\nQUJDRA==\n-----END PRIVATE KEY-----',
+    'sk-proj-'+'B'.repeat(45),'ghp_'+'C'.repeat(40),'https://name:password@example.invalid']){
+    const changed=Buffer.concat([bytes,Buffer.from('\n'+injected+'\n')]);
+    for(const code of lintText(injected))assert.ok(lintPayloadText(name,changed,scope).includes(code),qualified+' '+code);
+  }
+}
+const installedArchive=process.env.SOMNUS_RELEASE_REVIEW_ASAR||new URL('../app/resources/app.asar',import.meta.url);
+test('every installed reviewed ASAR exception is byte-bound and injected secret classes always fail',{skip:!existsSync(installedArchive)},async()=>{
+  const policy=validatePublicLintPolicy(JSON.parse(await readFile(new URL('../desktop/dsh_next/release-lint-allowlist.json',import.meta.url),'utf8')));
+  const archive=await readArchive(installedArchive);let checked=0;
+  for(const [qualified,entry] of Object.entries(policy.files)){
+    if(!qualified.startsWith('asar:')||!archive.entries.has(qualified.slice(5)))continue;
+    await assertReviewedBytes(qualified,entry,await archive.read(qualified.slice(5)));checked++;
+  }
+  assert.ok(checked>0);
+});
+const installedRuntime=process.env.SOMNUS_RELEASE_REVIEW_RUNTIME;
+test('every installed reviewed external exception is byte-bound and never crosses file scope',{skip:!installedRuntime},async()=>{
+  const policy=validatePublicLintPolicy(JSON.parse(await readFile(new URL('../desktop/dsh_next/release-lint-allowlist.json',import.meta.url),'utf8')));let checked=0;
+  for(const [qualified,entry] of Object.entries(policy.files)){
+    if(!qualified.startsWith('file:'))continue;
+    await assertReviewedBytes(qualified,entry,await readFile(join(installedRuntime,qualified.slice(5))));checked++;
+  }
+  assert.ok(checked>0);
+});
+
+
+test('CI lint review artifact contains only the manifest and three reviewed public DevTools script families',async()=>{
+  const workflow=await readFile(new URL('../.github/workflows/beta-installer.yml',import.meta.url),'utf8');
+  const review=workflow.slice(workflow.indexOf('      - name: Preserve public DevTools lint review inputs'));
+  assert.ok(review.includes('if: always()'));
+  assert.ok(review.includes('name: beta-public-devtools-lint-review'));
+  const paths=review.split('path: |')[1].split('if-no-files-found:')[0].trim().split('\n').map(line=>line.trim());
+  assert.deepEqual(paths,[
+    '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/resource-manifest.json',
+    '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/chunks/issues_manager-*.js',
+    '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/chunks/legacy-*.js',
+    '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/entrypoints/lighthouse_worker/lighthouse_worker.js',
+  ]);
+  assert.ok(workflow.includes('/packages/experimental/inspector/lib/devtools'));
+  assert.ok(!review.includes('app.asar'));
+});
+
+
+test('PR source compilation automatically preserves the same bounded public lint review inputs',async()=>{
+  const workflow=await readFile(new URL('../.github/workflows/source-build.yml',import.meta.url),'utf8');
+  assert.ok(workflow.includes('pull_request:'));
+  assert.ok(workflow.includes("- '.github/workflows/source-build.yml'"));
+  const review=workflow.slice(workflow.indexOf('      - name: Preserve public DevTools lint review inputs'));
+  assert.ok(review.includes('if: always()'));
+  assert.ok(review.includes('name: source-public-devtools-lint-review'));
+  const paths=review.split('path: |')[1].split('if-no-files-found:')[0].trim().split('\n').map(line=>line.trim());
+  assert.deepEqual(paths,[
+    '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/resource-manifest.json',
+    '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/chunks/issues_manager-*.js',
+    '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/chunks/legacy-*.js',
+    '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/entrypoints/lighthouse_worker/lighthouse_worker.js',
+  ]);
+  assert.ok(!review.includes('app.asar'));
+});
+
+
+const reviewedDevtools=process.env.SOMNUS_RELEASE_REVIEW_DEVTOOLS;
+test('cloud public DevTools byte fixtures match exact exceptions and remain scope-bound',{skip:!reviewedDevtools},async()=>{
+  const policy=validatePublicLintPolicy(JSON.parse(await readFile(new URL('../desktop/dsh_next/release-lint-allowlist.json',import.meta.url),'utf8')));
+  const prefix='asar:dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/';let checked=0;
+  for(const [qualified,entry] of Object.entries(policy.files)){
+    if(!qualified.startsWith(prefix))continue;
+    const fixture=join(reviewedDevtools,qualified.slice(prefix.length));
+    if(!existsSync(fixture))continue;
+    await assertReviewedBytes(qualified,entry,await readFile(fixture));checked++;
+  }
+  assert.ok(checked>=3);
+});
+
+
+test('prepackaged shell version is read from hash-bound runtime metadata rather than a developer Electron dependency',async t=>{
+  const f=await fixture(t);
+  await put(f.source,'version','44.7.0\n');
+  const provenance={files:{version:await sha(join(f.source,'version'))}};
+  assert.equal(await readPrepackagedElectronVersion(f.source,provenance),'44.7.0');
+  await put(f.source,'version','45.3.2');
+  await assert.rejects(readPrepackagedElectronVersion(f.source,provenance),/differs/);
+  for(const version of ['44.7.0 --publish always','44.07.0','44.7','44.7.0\nmalformed']){
+    await put(f.source,'version',version);
+    await assert.rejects(readPrepackagedElectronVersion(f.source,{files:{version:await sha(join(f.source,'version'))}}),/Invalid/);
+  }
+});
+
