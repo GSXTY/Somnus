@@ -1,0 +1,443 @@
+{
+  "scope": "Installed local beta.10 candidate; this is not clean-CI output",
+  "reviewed_files": [
+    {
+      "asar_path": "dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/chunks/legacy-CvDcUuYE.js",
+      "sha256": "a0a3591a8511448623b81ea4d6f51088b6532f97593f2452a99473228b6db827",
+      "codes": [
+        "url-credentials"
+      ],
+      "verification": "sole flagged substring exactly matches independently compiled locked public source; bundled reference hashes differ",
+      "matched_substring_sha256": "421a7864b7b56d16dfe0e8b3154c15eccd3c4cdbd343e776f900bd42e05b2eea"
+    },
+    {
+      "asar_path": "dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/entrypoints/lighthouse_worker/lighthouse_worker.js",
+      "sha256": "1d53ec759d85dae4f9ad78418cbed7612992fffbfb12cdb5b424dbb0013cc2f6",
+      "codes": [
+        "url-credentials"
+      ],
+      "verification": "exact independently compiled locked public source bytes"
+    },
+    {
+      "asar_path": "dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/models/issues_manager/descriptions/corsRedirectContainsCredentials.md",
+      "sha256": "0099164610ffb6ccf2001d3d5f1c94bbe7bad671c5623c50e001c9b07e3fba3b",
+      "codes": [
+        "url-credentials"
+      ],
+      "verification": "exact locked public npm source bytes"
+    },
+    {
+      "asar_path": "dsh/node_modules/@deepseek-ai/dsh/docs/user/guide/network-proxy.md",
+      "sha256": "48374a851bfc078e9c0851f4f23ae38101f83199f658e150324156e5579da8f8",
+      "codes": [
+        "url-credentials"
+      ],
+      "verification": "exact pinned upstream Git source bytes"
+    },
+    {
+      "asar_path": "dsh/node_modules/@deepseek-ai/dsh/docs/user/guide/network-proxy.zh.md",
+      "sha256": "685f607c9aa8971e375cbf2f97e864485efd4a0e30ed5aa6748ffde16580dc49",
+      "codes": [
+        "url-credentials"
+      ],
+      "verification": "exact pinned upstream Git source bytes"
+    },
+    {
+      "asar_path": "dsh/node_modules/@modelcontextprotocol/client/node_modules/zod/src/v4/classic/tests/string.test.ts",
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "zod",
+      "version": "4.6.7",
+      "public_tarball": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "tarball_integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "installed_sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a"
+    },
+    {
+      "asar_path": "dsh/node_modules/@modelcontextprotocol/core/node_modules/zod/src/v4/classic/tests/string.test.ts",
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "zod",
+      "version": "4.6.7",
+      "public_tarball": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "tarball_integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "installed_sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a"
+    },
+    {
+      "asar_path": "dsh/node_modules/@opentelemetry/semantic-conventions/dist/experimental_attributes.cjs",
+      "sha256": "307aff68cb7caa41cd5359c7748ce645ea62533188acb94935d4e083510ef181",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "@opentelemetry/semantic-conventions",
+      "version": "1.45.0",
+      "public_tarball": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "tarball_integrity": "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "307aff68cb7caa41cd5359c7748ce645ea62533188acb94935d4e083510ef181",
+      "installed_sha256": "307aff68cb7caa41cd5359c7748ce645ea62533188acb94935d4e083510ef181"
+    },
+    {
+      "asar_path": "dsh/node_modules/@opentelemetry/semantic-conventions/dist/experimental_attributes.mjs",
+      "sha256": "27ac9e56fd964b62793c80b7972ea1dbc033b1f6621bec190388f27aa474277b",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "@opentelemetry/semantic-conventions",
+      "version": "1.45.0",
+      "public_tarball": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "tarball_integrity": "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "27ac9e56fd964b62793c80b7972ea1dbc033b1f6621bec190388f27aa474277b",
+      "installed_sha256": "27ac9e56fd964b62793c80b7972ea1dbc033b1f6621bec190388f27aa474277b"
+    },
+    {
+      "asar_path": "dsh/node_modules/@opentelemetry/semantic-conventions/dist/stable_attributes.cjs",
+      "sha256": "9c2fefa369416a22fbd30858d1ad7a3c0eb499d235a164b8a8ebae3321864084",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "@opentelemetry/semantic-conventions",
+      "version": "1.45.0",
+      "public_tarball": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "tarball_integrity": "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "9c2fefa369416a22fbd30858d1ad7a3c0eb499d235a164b8a8ebae3321864084",
+      "installed_sha256": "9c2fefa369416a22fbd30858d1ad7a3c0eb499d235a164b8a8ebae3321864084"
+    },
+    {
+      "asar_path": "dsh/node_modules/@opentelemetry/semantic-conventions/dist/stable_attributes.mjs",
+      "sha256": "88efd3a2e8ae9ab56cea22813bf1ff9c7c013a78b8863f656162dd05c74350a3",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "@opentelemetry/semantic-conventions",
+      "version": "1.45.0",
+      "public_tarball": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "tarball_integrity": "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "88efd3a2e8ae9ab56cea22813bf1ff9c7c013a78b8863f656162dd05c74350a3",
+      "installed_sha256": "88efd3a2e8ae9ab56cea22813bf1ff9c7c013a78b8863f656162dd05c74350a3"
+    },
+    {
+      "asar_path": "dsh/node_modules/@opentelemetry/semantic-conventions/dist/trace/SemanticAttributes.cjs",
+      "sha256": "fae89c9b72bd69e89fd7a3cd66adefe6ee9e7b065db274e8781207ca7a88d0ea",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "@opentelemetry/semantic-conventions",
+      "version": "1.45.0",
+      "public_tarball": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "tarball_integrity": "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "fae89c9b72bd69e89fd7a3cd66adefe6ee9e7b065db274e8781207ca7a88d0ea",
+      "installed_sha256": "fae89c9b72bd69e89fd7a3cd66adefe6ee9e7b065db274e8781207ca7a88d0ea"
+    },
+    {
+      "asar_path": "dsh/node_modules/@opentelemetry/semantic-conventions/dist/trace/SemanticAttributes.mjs",
+      "sha256": "c28289addecd9d4b48d55dab25bcc68f733f12f0ecd258ab9bebbd717cae59c9",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "@opentelemetry/semantic-conventions",
+      "version": "1.45.0",
+      "public_tarball": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "tarball_integrity": "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "c28289addecd9d4b48d55dab25bcc68f733f12f0ecd258ab9bebbd717cae59c9",
+      "installed_sha256": "c28289addecd9d4b48d55dab25bcc68f733f12f0ecd258ab9bebbd717cae59c9"
+    },
+    {
+      "asar_path": "dsh/node_modules/fast-uri/test/fixtures/uri-js-parse.json",
+      "sha256": "c954f79d2fa7f4d9779a6e7514cdf8df1eeb95d0097ea62cd3b785d20f2d0859",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "fast-uri",
+      "version": "3.1.9",
+      "public_tarball": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+      "tarball_integrity": "sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "c954f79d2fa7f4d9779a6e7514cdf8df1eeb95d0097ea62cd3b785d20f2d0859",
+      "installed_sha256": "c954f79d2fa7f4d9779a6e7514cdf8df1eeb95d0097ea62cd3b785d20f2d0859"
+    },
+    {
+      "asar_path": "dsh/node_modules/fast-uri/test/host-delimiter-security.test.js",
+      "sha256": "3a3f18fef846fa6511a3a0d9b3f43012c79798f5981c3f9575661c78225af6a3",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "fast-uri",
+      "version": "3.1.9",
+      "public_tarball": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+      "tarball_integrity": "sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "3a3f18fef846fa6511a3a0d9b3f43012c79798f5981c3f9575661c78225af6a3",
+      "installed_sha256": "3a3f18fef846fa6511a3a0d9b3f43012c79798f5981c3f9575661c78225af6a3"
+    },
+    {
+      "asar_path": "dsh/node_modules/http2-wrapper/README.md",
+      "sha256": "1cef45a25c54c7c9de53915b4f6027b6fb02b43a5439a98b31b0ab4898e998cf",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "http2-wrapper",
+      "version": "2.2.4",
+      "public_tarball": "https://registry.npmjs.org/http2-wrapper/-/http2-wrapper-2.2.4.tgz",
+      "tarball_integrity": "sha512-y5jx4isTOKEC5Hu1lswc+IxytGlqDmwF1qJtk9qIS8l1KVxuHO5g522UfmErt1H2pMcH/xq+KiFQUB8aVWIABA==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "1cef45a25c54c7c9de53915b4f6027b6fb02b43a5439a98b31b0ab4898e998cf",
+      "installed_sha256": "1cef45a25c54c7c9de53915b4f6027b6fb02b43a5439a98b31b0ab4898e998cf"
+    },
+    {
+      "asar_path": "dsh/node_modules/jose/dist/webapi/key/import.js",
+      "sha256": "ab2f57a9db99e8d48451a8d0a8adf75379381f65b0e3e28ba6c02aa5bb3ee5fa",
+      "codes": [
+        "private-key"
+      ],
+      "package": "jose",
+      "version": "6.2.17",
+      "public_tarball": "https://registry.npmjs.org/jose/-/jose-6.2.17.tgz",
+      "tarball_integrity": "sha512-wOuK9V1yujQFH5S0ZWmLcDZN7+IKh9bUCC2ZPCf2HDlol3WWHy+PPyNjEI75FXRLMp3vDKQcupP59xhVU95hcg==",
+      "matches_upstream_lock": false,
+      "exact_bytes_match": true,
+      "public_sha256": "ab2f57a9db99e8d48451a8d0a8adf75379381f65b0e3e28ba6c02aa5bb3ee5fa",
+      "installed_sha256": "ab2f57a9db99e8d48451a8d0a8adf75379381f65b0e3e28ba6c02aa5bb3ee5fa"
+    },
+    {
+      "asar_path": "dsh/node_modules/normalize-url/readme.md",
+      "sha256": "0a26f06cab8c12af071e3f95867e31ed6b39dc64b8dd84f1cfb01c57f4e795d9",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "normalize-url",
+      "version": "8.1.1",
+      "public_tarball": "https://registry.npmjs.org/normalize-url/-/normalize-url-8.1.1.tgz",
+      "tarball_integrity": "sha512-JYc0DPlpGWB40kH5g07gGTrYuMqV653k3uBKY6uITPWds3M0ov3GaWGp9lbE3Bzngx8+XkfzgvASb9vk9JDFXQ==",
+      "matches_upstream_lock": true,
+      "exact_bytes_match": true,
+      "public_sha256": "0a26f06cab8c12af071e3f95867e31ed6b39dc64b8dd84f1cfb01c57f4e795d9",
+      "installed_sha256": "0a26f06cab8c12af071e3f95867e31ed6b39dc64b8dd84f1cfb01c57f4e795d9"
+    },
+    {
+      "asar_path": "dsh/node_modules/zod/src/v4/classic/tests/string.test.ts",
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "zod",
+      "version": "4.6.6",
+      "public_tarball": "https://registry.npmjs.org/zod/-/zod-4.6.6.tgz",
+      "tarball_integrity": "sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==",
+      "matches_upstream_lock": true,
+      "exact_bytes_match": true,
+      "public_sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "installed_sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a"
+    },
+    {
+      "asar_path": "node_modules/zod/src/v4/classic/tests/string.test.ts",
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "package": "zod",
+      "version": "4.6.6",
+      "public_tarball": "https://registry.npmjs.org/zod/-/zod-4.6.6.tgz",
+      "tarball_integrity": "sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==",
+      "matches_upstream_lock": true,
+      "exact_bytes_match": true,
+      "public_sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "installed_sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a"
+    }
+  ],
+  "public_build_source_version": "chrome-devtools-frontend@1.0.1638082",
+  "public_build_package_integrity": "sha512-KfbM5kZrgseWciU9Y6ic6hDtYWKY7SY6L8jkeq23KF5CgZ1cU7P+janhysDLN+XZr6U4Ro5V+2W7YOHjKW4PAw==",
+  "external_runtime_files": [
+    {
+      "name": "resources/agents/codebuddy/node_modules/@tencent-ai/codebuddy-code/dist-server/9708.codebuddy.js",
+      "bytes": 75301,
+      "sha256": "f184fcbf1f53c657f5578eab8d5eb7a577f3237039c816c4278ebf231f4bd07f",
+      "codes": [
+        "private-key"
+      ],
+      "scope": "file",
+      "public_source": "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-2.184.0.tgz",
+      "package": "@tencent-ai/codebuddy-code",
+      "version": "2.184.0",
+      "public_integrity": "sha512-2bvK8cO3zvRnOwyA28Na0sES99CBqlWoQGhndB2sdmBUv0WgAX9J2IRRqN6GsqHm9MKjcIAAWcS8WCCRW7ZAig==",
+      "exact_bytes_match": true
+    },
+    {
+      "name": "resources/agents/codebuddy/node_modules/@tencent-ai/codebuddy-code/dist/codebuddy-headless.js",
+      "bytes": 30535261,
+      "sha256": "c6857206c76cdabd9186f9374620b69339a5e912d9a0dd9539c182ddc32c3287",
+      "codes": [
+        "private-key"
+      ],
+      "scope": "file",
+      "public_source": "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-2.184.0.tgz",
+      "package": "@tencent-ai/codebuddy-code",
+      "version": "2.184.0",
+      "public_integrity": "sha512-2bvK8cO3zvRnOwyA28Na0sES99CBqlWoQGhndB2sdmBUv0WgAX9J2IRRqN6GsqHm9MKjcIAAWcS8WCCRW7ZAig==",
+      "exact_bytes_match": true
+    },
+    {
+      "name": "resources/agents/codebuddy/node_modules/@tencent-ai/codebuddy-code/dist/codebuddy.js",
+      "bytes": 35016292,
+      "sha256": "a2a1ed21a22ac1d48e8e38c56708c61f01c89442c135db25ffe0cd9a06fa0904",
+      "codes": [
+        "private-key"
+      ],
+      "scope": "file",
+      "public_source": "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-2.184.0.tgz",
+      "package": "@tencent-ai/codebuddy-code",
+      "version": "2.184.0",
+      "public_integrity": "sha512-2bvK8cO3zvRnOwyA28Na0sES99CBqlWoQGhndB2sdmBUv0WgAX9J2IRRqN6GsqHm9MKjcIAAWcS8WCCRW7ZAig==",
+      "exact_bytes_match": true
+    },
+    {
+      "name": "resources/agents/codebuddy/node_modules/@tencent-ai/codebuddy-code/dist/lazy-lite-wb/9708.8763008a.mjs",
+      "bytes": 75359,
+      "sha256": "aa60126d5f2fe942003fdfb1bc81522bedede9cb4ea275cc0555f239515141d4",
+      "codes": [
+        "private-key"
+      ],
+      "scope": "file",
+      "public_source": "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-2.184.0.tgz",
+      "package": "@tencent-ai/codebuddy-code",
+      "version": "2.184.0",
+      "public_integrity": "sha512-2bvK8cO3zvRnOwyA28Na0sES99CBqlWoQGhndB2sdmBUv0WgAX9J2IRRqN6GsqHm9MKjcIAAWcS8WCCRW7ZAig==",
+      "exact_bytes_match": true
+    },
+    {
+      "name": "resources/runtime/primary-runtime/dependencies/pnpm/CHANGELOG.md",
+      "bytes": 422440,
+      "sha256": "a0c0b26d79a677a0ed5b756fc8b8f727d88822dbbf9695ca1fbe0d7896e46c35",
+      "codes": [
+        "url-credentials"
+      ],
+      "scope": "file",
+      "public_source": "https://registry.npmjs.org/pnpm/-/pnpm-11.28.5.tgz",
+      "package": "pnpm",
+      "version": "11.28.5",
+      "public_integrity": "sha512-SEVj0wtMKtJ8tIqpT/KzAtvOvI/2vyiBbCWJiG4UbOf3bzVPO8GkOOb16XaMMCqgpvet2CMpA81M+BQmy8FNng==",
+      "exact_bytes_match": true
+    },
+    {
+      "name": "resources/runtime/primary-runtime/dependencies/pnpm/dist/pnpm.mjs",
+      "bytes": 15896609,
+      "sha256": "e3738fda08262f74611d7a1ffc11b3e87fa52b466c07eb73211d179ebcb98810",
+      "codes": [
+        "url-credentials"
+      ],
+      "scope": "file",
+      "public_source": "https://registry.npmjs.org/pnpm/-/pnpm-11.28.5.tgz",
+      "package": "pnpm",
+      "version": "11.28.5",
+      "public_integrity": "sha512-SEVj0wtMKtJ8tIqpT/KzAtvOvI/2vyiBbCWJiG4UbOf3bzVPO8GkOOb16XaMMCqgpvet2CMpA81M+BQmy8FNng==",
+      "exact_bytes_match": true
+    },
+    {
+      "name": "resources/agents/codebuddy/node_modules/jose/dist/webapi/key/import.js",
+      "bytes": 2279,
+      "sha256": "ab2f57a9db99e8d48451a8d0a8adf75379381f65b0e3e28ba6c02aa5bb3ee5fa",
+      "codes": [
+        "private-key"
+      ],
+      "scope": "file",
+      "public_source": "https://registry.npmjs.org/jose/-/jose-6.2.17.tgz",
+      "package": "jose",
+      "version": "6.2.17",
+      "public_integrity": "sha512-wOuK9V1yujQFH5S0ZWmLcDZN7+IKh9bUCC2ZPCf2HDlol3WWHy+PPyNjEI75FXRLMp3vDKQcupP59xhVU95hcg==",
+      "exact_bytes_match": true
+    },
+    {
+      "name": "resources/agents/codebuddy/node_modules/zod/src/v4/classic/tests/string.test.ts",
+      "bytes": 91163,
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "scope": "file",
+      "public_source": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "package": "zod",
+      "version": "4.6.7",
+      "exact_bytes_match": true
+    },
+    {
+      "name": "resources/agents/codex/node_modules/zod/src/v4/classic/tests/string.test.ts",
+      "bytes": 91163,
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "scope": "file",
+      "public_source": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "package": "zod",
+      "version": "4.6.7",
+      "exact_bytes_match": true
+    },
+    {
+      "name": "resources/runtime/primary-runtime/dependencies/python/Lib/site-packages/pip/_vendor/urllib3/util/url.py",
+      "bytes": 15256,
+      "sha256": "3c40d0332a6276e75ed2701972d2cb8852bd7a937e2cf9d21fb2a938b2f0a87d",
+      "codes": [
+        "url-credentials"
+      ],
+      "scope": "file",
+      "public_source": "https://files.pythonhosted.org/packages/f3/6e/1736e5b4ae2b778ef2f81c47d797de9f891d4d8acb047a24ca37a60294dd/pip-26.2.1-py3-none-any.whl",
+      "package": "pip",
+      "version": "26.2.1",
+      "public_sha256": "71138adf1f4ca900cdb7d289c21b7494329f2332b6d85f0e1c42108c0384ed3e",
+      "exact_bytes_match": true
+    }
+  ],
+  "cloud_compiled_files": {
+    "workflow_run": 47080571285,
+    "artifact_id": 15706598620,
+    "artifact_sha256": "ea715bfc1247b4d038d0c55e9d19352f655d0976a63334b3a446c736688509c2",
+    "manifest_source": "chrome-devtools-frontend@1.0.1638082",
+    "manifest_revision": "0e1186138ed519d9659c1874bf6375eca4483c72",
+    "files": [
+      {
+        "asar_path": "dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/chunks/issues_manager-D747pvCS.js",
+        "sha256": "458d9d7f2163b92d884c7d176a86a29717a92e1ccabe1977bffb9e0cd7ef96b0",
+        "codes": [
+          "url-credentials"
+        ],
+        "public_source": "https://registry.npmjs.org/chrome-devtools-frontend/-/chrome-devtools-frontend-1.0.1638082.tgz",
+        "reason": "Cloud-compiled locked public Chromium asset; after normalizing only imported chunk hash references, every byte equals the previously reviewed issue-manager asset. The sole match is the public SubresourceWithEmbeddedCredentials user:pass deprecation example."
+      },
+      {
+        "asar_path": "dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/chunks/legacy-DOzUhcn_.js",
+        "sha256": "0fee3c0f3fec1980f235f92f1410e927412a80ad1e3838d78704f94a16f9874b",
+        "codes": [
+          "url-credentials"
+        ],
+        "public_source": "https://registry.npmjs.org/chrome-devtools-frontend/-/chrome-devtools-frontend-1.0.1638082.tgz",
+        "reason": "Cloud-compiled locked public Chromium asset. The sole 15082-character match exactly equals the independently compiled public KnownContextValues test-context dictionary, spanning a devtools-frontend.test label through meta-@; it is not a URL credential."
+      }
+    ],
+    "unchanged_lighthouse_sha256": "1d53ec759d85dae4f9ad78418cbed7612992fffbfb12cdb5b424dbb0013cc2f6",
+    "unflagged_legacy_asset": "chunks/legacy-BYV0pRId.js"
+  }
+}
+
