@@ -37,17 +37,10 @@ git push -u origin feat/event-comparison
 
 **提交流程文档和 CI 不会自动开启服务器端分支保护。** 当前 GitHub 连接没有管理规则的写入工具，规则需要仓库管理员在上述页面启用。未启用前，本项目按这里的约定操作，但 GitHub 仍可能允许管理员直接推送。
 
-## 当前工作目录的首次 Git 修复
+## 仅供历史本地工作区参考
 
-此工作副本原来的 `.git` 指向旧 `Somnus-Explorer` 的元数据；当前环境禁止改写这个文件。整理工作使用独立的 `.somnus-git`，不修改旧项目。
+正常 GitHub clone 使用标准 Git，无需迁移元数据；不要在新 clone 中运行 `tools/use-independent-git.ps1`。
 
-在本机普通 PowerShell 中，从 `D:\VVFLY\SomnusNext` 执行一次：
+该修复工具只适用于最初 `.git` 文件指向其他项目的本地工作区。使用前应保留并检查原元数据，它不是构建或日常协作步骤。
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/use-independent-git.ps1
-git status --short --branch
-```
-
-脚本将原指向备份在 `.somnus-git/previous-gitfile.txt`，再把当前工作副本接到独立 Git 历史。完成前不要在此目录运行普通 `git add/commit/push`；临时使用 `git --git-dir=.somnus-git --work-tree=.`。从 GitHub 全新 clone 的目录不需要修复，不要对它运行此脚本。
-
-源码位置见 [SOURCE_MAP.md](SOURCE_MAP.md)，构建与发布见 [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)。
+继续阅读[源码地图](SOURCE_MAP.md)和[构建与发布](docs/BUILD_AND_RELEASE.md)。

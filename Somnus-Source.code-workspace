@@ -77,11 +77,6 @@
       "**/.somnus-git/**": true,
       "**/.source-build-cache/**": true
     },
-    "git.autoRepositoryDetection": false,
-    "git.openRepositoryInParentFolders": "never",
-    "git.autorefresh": false,
-    "git.autofetch": false,
-    "git.decorations.enabled": false,
     "search.followSymlinks": false
   },
   "tasks": {
