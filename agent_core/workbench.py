@@ -140,7 +140,7 @@ def _alerts(users, now):
     return alerts
 
 
-def dashboard(query, now=None, *, settings=None):
+def dashboard(query, now=None, *, settings=None, aggregate_only=False):
     source, model = _options(query)
     now = _clock(now)
     yesterday = now.date()-timedelta(days=1)
@@ -220,7 +220,7 @@ def dashboard(query, now=None, *, settings=None):
                         fleet=dict(online=None, total=None, in_therapy=None, offline=None, latency_seconds=None),
                         data_quality=reporting_quality(), alert_distribution=[], insights=[])
 
-        live = snapshot(settings, now, model)
+        live = snapshot(settings, now, model, aggregate_only=True) if aggregate_only else snapshot(settings, now, model)
         base['source'] = dict(mode='live', connected=True, label='真实数据（RDS 只读）')
         base['model_scope'] = ([item['value'] for item in live_models] or ['all']) if model == 'all' else [model]
         base['period']['date_basis'] = '真实后台自然日（resp_statistics_ya70.recorde_date）'

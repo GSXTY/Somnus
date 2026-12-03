@@ -37,7 +37,7 @@ function eligibleAuthUrl(target, input) {
 
 function registerAcpAgents({ ipcMain, app, dialog, shell, window, origin, token, profileDir, version,
   dshRuntimeDir = profileDir, resourcesPath = process.resourcesPath, WebContentsView, session,
-  trustedOrigin = origin, configurationOnly = false, allowedActions }) {
+  trustedOrigin = origin, configurationOnly = false, allowedActions, requireLogin }) {
   let confirmingAuthUrl = false;
   const openAuthUrl = shell && (async (profile, target, params, isPending) => {
     const url = eligibleAuthUrl(target, params.url);
@@ -89,7 +89,9 @@ function registerAcpAgents({ ipcMain, app, dialog, shell, window, origin, token,
     openAuthUrl, projectClient, workflow, dshMarket, executionSettings);
   const handle = (action, use) => {
     if (configurationOnly && !allowedActions?.has(action)) return;
-    ipcMain.handle('vvman-acp:' + action, (event, ...args) => {
+    ipcMain.handle('vvman-acp:' + action, async (event, ...args) => {
+      trustWorkbench(event, window, trustedOrigin);
+      await requireLogin?.();
       trustWorkbench(event, window, trustedOrigin);
       return use(event, ...args);
     });

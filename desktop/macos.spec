@@ -7,9 +7,8 @@ import runpy
 ROOT = Path(SPECPATH).parent
 version = runpy.run_path(str(ROOT / 'app_version.py'))['APP_VERSION']
 assets = {
-    'event_detection': ('index.html', 'viewer.js', 'annotation-model.js'),
     'page_design': (
-        'dashboard.html', 'dashboard.js', 'dashboard.css', 'events.css',
+        'dashboard.html', 'dashboard.js', 'dashboard.css',
         'vendor/bootstrap.min.css', 'vendor/bootstrap.LICENSE', 'web/index.html',
     ),
     'plugins/respiratory': ('plugin.json', 'tools.py'),

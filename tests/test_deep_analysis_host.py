@@ -87,7 +87,7 @@ class DeepAnalysisHostTests(unittest.TestCase):
         self.assertEqual(list(self.service.uploads.glob('*.csv')), [])
         self.assertEqual(self.first.get('/api/health').json()['framework'], 'fastapi')
         self.assertEqual(self.first.get('/api/workbench?source=live').json()['source']['mode'], 'unconfigured')
-        self.assertEqual(self.first.get('/api/meta').status_code, 400)
+        self.assertEqual(self.first.get('/api/health').json()['entrypoints']['detector_api'], '/api/expert/runs')
         self.assertEqual(self.first.get('/api/assistant/conversations').json()['conversations'], [])
 
     def test_shutdown_closes_deep_service(self):

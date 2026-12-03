@@ -2,6 +2,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export async function makeEmbed(output) {
+  // Login is an independent entry, never a workbench-derived embed.
+  await readFile(join(output, 'login.html'), 'utf8')
   const html = await readFile(join(output, 'index.html'), 'utf8')
   const marker = '</head>'
   if (!html.includes(marker)) throw new Error('index.html has no </head>')

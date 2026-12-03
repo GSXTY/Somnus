@@ -9,7 +9,7 @@ const notificationItems = [
   ['analysisFailed', '深度分析失败'],
 ];
 
-async function createDesktopTray({ Tray, Menu, icon, dataDir, show, openFolder, openProfiles, openRecovery, quit }) {
+async function createDesktopTray({ Tray, Menu, icon, dataDir, show, checkUpdates, openFolder, openProfiles, openRecovery, quit }) {
   const file = path.join(dataDir, 'desktop-notifications.json');
   const stored = await readFile(file, 'utf8').then(JSON.parse).catch(() => null);
   let settings = Object.fromEntries(notificationItems.map(([key]) => [key, stored?.[key] !== false]));
@@ -22,14 +22,7 @@ async function createDesktopTray({ Tray, Menu, icon, dataDir, show, openFolder, 
   function updateMenu() {
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '显示 Somnus', click: show },
-      ...(openFolder ? [{ label: '打开项目文件夹…', click: openFolder }] : []),
-      ...(openProfiles ? [{ label: '运行配置…', click: openProfiles }] : []),
-      ...(openRecovery ? [{ label: '故障恢复…', click: openRecovery }] : []),
-      { type: 'separator' },
-      { label: '任务通知', submenu: notificationItems.map(([key, label]) => ({
-        label, type: 'checkbox', checked: settings[key], click: item => saveSetting(key, item.checked),
-      })) },
-      { type: 'separator' },
+      ...(typeof checkUpdates === 'function' ? [{ label: '检查更新…', click: checkUpdates }] : []),
       { label: '退出 Somnus', click: quit },
     ]));
   }

@@ -1,0 +1,20 @@
+[Unit]
+Description=Somnus gateway (bootstrap liveness only)
+After=network.target
+[Service]
+Type=simple
+User=somnus-gateway
+Group=somnus-gateway
+WorkingDirectory=/opt/somnus-gateway/app
+ExecStart=/opt/somnus-gateway/venv/bin/python -m data_gateway --config /etc/somnus-gateway/gateway.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/somnus-gateway
+UMask=0077
+[Install]
+WantedBy=multi-user.target

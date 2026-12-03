@@ -20,7 +20,7 @@ export type ToolIcon = 'database' | 'wave' | 'spark' | 'tool'
 
 /** 一张工具卡片。 */
 export type ToolEntry = {
-  /** 稳定标识，例如 'sql' | 'deep-analysis' | 'waveform'。 */
+  /** 稳定标识，例如 'sql' | 'deep-analysis' | 'waveform-detector'。 */
   id: string
   /** 卡片标题。 */
   title: string

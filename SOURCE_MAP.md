@@ -19,7 +19,7 @@
 | `page_design/frontend/src/main.tsx` | 唯一前端启动入口 |
 | `electron` | 桌面窗口、托盘、原生接口、ACP 与 DSH 宿主 |
 | `ai_assistant`、`agent_core` | Agent 服务、会话持久化、任务与数据查询后端 |
-| `event_detection`、`server_detection` | 波形、CSV 与事件检测及检测服务 |
+| `plugins-ui/tools/waveform-detector`、`server/expert_runs.py` | 原生波形面板、外置 Detector V31 任务、正式审核结果与报告 |
 | `data_gateway` | 公司数据网关 |
 | `plugins`、`skills` | 仓库内插件与 Skill 内容；不同于插件管理页面 |
 | `tests`、`page_design/frontend/tests` | 后端/集成验收与前端回归测试 |

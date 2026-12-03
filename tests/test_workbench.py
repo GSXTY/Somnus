@@ -1,19 +1,16 @@
 from contextlib import closing
 from datetime import datetime
-import json
 from pathlib import Path
 import re
 import sqlite3
 import tempfile
-import threading
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
-from urllib.request import build_opener, ProxyHandler
+from fastapi.testclient import TestClient
 
 from agent_core.workbench import MODELS, dashboard, user_detail, reporting_quality
 from agent_core.sql_access import SqlSettings
-from event_detection import viewer
+from server.app import create_app
 
 NOW = datetime.fromisoformat('2026-11-09T15:00:00+08:00')
 
@@ -236,62 +233,35 @@ class WorkbenchDataTests(unittest.TestCase):
 
 class WorkbenchHttpTests(unittest.TestCase):
     def test_routes_assets_and_source_boundary_without_opening_csv(self):
-        previous = viewer.recording, viewer.event_store, viewer.PAGE_ASSETS
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            web = root/'web'
-            (web/'assets').mkdir(parents=True)
-            (web/'index.html').write_text('<div id="root"></div><script src="/workbench-assets/assets/main.js"></script>', encoding='utf-8')
-            (web/'assets'/'main.js').write_text('window.example=1;', encoding='utf-8')
-            (root/'outside.txt').write_text('PRIVATE', encoding='utf-8')
-            viewer.recording = None
-            viewer.event_store = None
-            viewer.PAGE_ASSETS = root
-            server = viewer.ThreadingHTTPServer(('127.0.0.1',0), viewer.Handler)
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            client = build_opener(ProxyHandler({}))
-            def get(path):
-                return client.open(f'http://127.0.0.1:{server.server_port}'+path, timeout=10)
-            try:
-                with get('/') as response:
-                    self.assertIn(b'/workbench-assets/assets/main.js', response.read())
-                with get('/workbench-assets/assets/main.js') as response:
-                    self.assertEqual(response.headers.get_content_type(), 'text/javascript')
-                    self.assertIn(b'window.example', response.read())
-                with get('/api/workbench') as response:
-                    data=json.load(response)
-                    self.assertEqual(data['source']['mode'], 'demo')
-                    self.assertEqual(data['data_quality'],dashboard({})['data_quality'])
-                with get('/api/workbench?model=YA70B20') as response:
-                    quality=json.load(response)['data_quality']
-                    self.assertEqual(quality['expected_records'],96000)
-                    self.assertEqual(quality['received_records'],94560)
-                    self.assertEqual(quality['lost_records'],1440)
-                    self.assertEqual(quality['loss_rate'],1.5)
-                with get('/api/workbench?source=live') as response:
-                    data=json.load(response)
-                    self.assertIsNone(data['kpis']['active_users']['value'])
-                    self.assertTrue(all(data['data_quality'][key] is None for key in
-                                        ('expected_records','received_records','lost_records','loss_rate')))
-                with get('/api/workbench/users/demo-001?source=demo') as response:
-                    self.assertEqual(json.load(response)['user']['id'], 'demo-001')
-                with get('/api/workbench/detection-context') as response:
-                    context = json.load(response)
-                    self.assertFalse(context['available'])
-                    self.assertFalse(context['user_binding']['verified'])
-                for path, status in (('/api/workbench?model=YA50',400),
-                                     ('/api/workbench/users/no-user',404),
-                                     ('/workbench-assets/%2e%2e/outside.txt',404),
-                                     ('/workbench-assets/..%5coutside.txt',404),
-                                     ('/workbench-assets/missing.js',404)):
-                    with self.assertRaises(HTTPError) as error: get(path)
-                    self.assertEqual(error.exception.code, status)
-            finally:
-                server.shutdown()
-                server.server_close()
-                thread.join(5)
-                viewer.recording, viewer.event_store, viewer.PAGE_ASSETS = previous
+            web = root / 'page_design' / 'web'
+            (web / 'assets').mkdir(parents=True)
+            (web / 'index.html').write_text('<div id="root"></div><script src="/workbench-assets/assets/main.js"></script>', encoding='utf-8')
+            (web / 'assets' / 'main.js').write_text('window.example=1;', encoding='utf-8')
+            (root / 'page_design' / 'outside.txt').write_text('PRIVATE', encoding='utf-8')
+            with patch('server.app.ASSETS', root):
+                app = create_app(data_dir=root / 'data')
+            with TestClient(app) as client:
+                self.assertIn('/workbench-assets/assets/main.js', client.get('/').text)
+                self.assertIn('window.example', client.get('/workbench-assets/assets/main.js').text)
+                data = client.get('/api/workbench').json()
+                self.assertEqual(data['source']['mode'], 'demo')
+                self.assertEqual(data['data_quality'], dashboard({})['data_quality'])
+                quality = client.get('/api/workbench?model=YA70B20').json()['data_quality']
+                self.assertEqual(quality['expected_records'], 96000)
+                self.assertEqual(quality['received_records'], 94560)
+                self.assertEqual(quality['lost_records'], 1440)
+                self.assertEqual(quality['loss_rate'], 1.5)
+                live = client.get('/api/workbench?source=live').json()
+                self.assertIsNone(live['kpis']['active_users']['value'])
+                self.assertTrue(all(live['data_quality'][key] is None for key in
+                                    ('expected_records', 'received_records', 'lost_records', 'loss_rate')))
+                self.assertEqual(client.get('/api/workbench/users/demo-001?source=demo').json()['user']['id'], 'demo-001')
+                for path, status in (('/api/workbench?model=YA50', 400), ('/api/workbench/users/no-user', 404),
+                                     ('/api/workbench/detection-context', 404), ('/workbench-assets/%2e%2e/outside.txt', 404),
+                                     ('/workbench-assets/..%5coutside.txt', 404), ('/workbench-assets/missing.js', 404)):
+                    self.assertEqual(client.get(path).status_code, status, path)
 
 
 if __name__ == '__main__':

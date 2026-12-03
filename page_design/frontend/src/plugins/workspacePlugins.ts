@@ -11,11 +11,9 @@ export type WorkspaceTool = {
 };
 
 const coreTools: WorkspaceTool[] = builtInTools
-  .filter(tool => tool.key !== 'analysis')
   .map(tool => ({ ...tool, sidebar: true }));
 
 type WorkspaceManifest = {
-  analysisPath?: string;
   tools: WorkspaceTool[];
 };
 
@@ -33,7 +31,6 @@ export function useWorkspacePlugins() {
         const data = await response.json();
         if (!Array.isArray(data.plugins)) throw new Error('Invalid plugin registry');
         const tools = new Map<string, WorkspaceTool>();
-        let analysisPath: string | undefined;
         for (const plugin of data.plugins) {
           if (!plugin || typeof plugin.key !== 'string' || !/^[a-z][a-z0-9-]*$/.test(plugin.key)
               || !Array.isArray(plugin.workspace_entries)) continue;
@@ -42,11 +39,7 @@ export function useWorkspacePlugins() {
                 || typeof entry.title !== 'string' || !entry.title.trim()
                 || !['sidebar', 'tools'].includes(entry.slot)) continue;
             const sidebar = entry.slot === 'sidebar';
-            if (plugin.key === 'respiratory' && entry.id === 'analysis' && entry.mode === 'embedded'
-                && entry.path === '/events' && entry.access === 'selected-record') {
-              analysisPath = entry.path;
-              tools.set('analysis', { key: 'analysis', label: entry.title, sidebar, hint: '打开或选择记录后分析 CSV 波形和复核事件' });
-            } else if (entry.mode === 'standalone' && entry.path === `/module/${plugin.key}/`
+            if (entry.mode === 'standalone' && entry.path === `/module/${plugin.key}/`
                 && entry.access === 'plugin-managed') {
               const key = `${plugin.key}:${entry.id}`;
               tools.set(key, { key, label: entry.title, sidebar, hint: plugin.name || plugin.key, href: entry.path });
@@ -54,7 +47,7 @@ export function useWorkspacePlugins() {
           }
         }
         if (controller.signal.aborted) return;
-        setManifest({ analysisPath, tools: [...tools.values(), ...coreTools] });
+        setManifest({ tools: [...tools.values(), ...coreTools] });
         setStatus('ready');
       } catch {
         if (!controller.signal.aborted) setStatus('error');

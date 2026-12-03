@@ -13,8 +13,9 @@ const owner = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 async function workspace(t, configuration = "export default [{ entry: ['lib/types/main.js'], outDir: 'lib' }];\n") {
   const root = await mkdtemp(join(tmpdir(), 'somnus-source-overlay-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  await mkdir(join(root, 'apps/desktop'), { recursive: true });
+  await mkdir(join(root, 'apps/desktop/src'), { recursive: true });
   await writeFile(join(root, 'apps/desktop/tsdown.config.ts'), configuration);
+  await writeFile(join(root, 'apps/desktop/src/preload-app.ts'), 'const bridge = { pathFor: (file: File) => webUtils.getPathForFile(file) };\n');
   return root;
 }
 
@@ -34,6 +35,12 @@ test('source preparation selects Somnus entry while retaining upstream desktop i
   assert.equal(result.entry, 'somnus-source/main.mjs');
   assert.equal(result.commit, 'f2483c6d26104b3594cb0e22f56c0331b55dfffe');
   assert.ok(Object.keys(result.files).includes('somnus-source/standalone-main.mjs'));
+  assert.ok(Object.keys(result.files).includes('somnus-source/task-notifications.mjs'));
+  const notifications = await readFile(join(root,'apps/desktop/somnus-source/task-notifications.mjs'),'utf8');
+  assert.match(desktop,/import \{ installTaskNotifications \} from '\.\/task-notifications.mjs'/);
+  assert.match(notifications,/export function installTaskNotifications/);
+  assert.ok(Object.keys(result.files).includes('src/preload-app.ts'));
+  assert.match(await readFile(join(root, 'apps/desktop/src/preload-app.ts'), 'utf8'), /somnus-detection-csv-upload-v1/);
   assert.deepEqual(await prepareSomnusSourceOverlay(root), result);
   await mkdir(join(root, 'node_modules'));
   await writeFile(join(root, 'node_modules/dependency-sentinel'), 'keep installed dependencies');
@@ -74,8 +81,9 @@ test('source finalization rejects installed app targets before loading archive d
 test('repository-local build copies require explicit opt-in, the dedicated cache and an owner marker', async t => {
   const root = join(owner, '.source-build-cache', 'overlay-test-' + randomUUID());
   t.after(() => rm(root, { recursive: true, force: true }));
-  await mkdir(join(root, 'apps/desktop'), { recursive: true });
+  await mkdir(join(root, 'apps/desktop/src'), { recursive: true });
   await writeFile(join(root, 'apps/desktop/tsdown.config.ts'), "export default [{ entry: ['lib/types/main.js'], outDir: 'lib' }];\n");
+  await writeFile(join(root, 'apps/desktop/src/preload-app.ts'), 'const bridge = { pathFor: (file: File) => webUtils.getPathForFile(file) };\n');
   await writeFile(join(root, '.somnus-build-workspace.json'), JSON.stringify({ schema: 1, projectRoot: owner, upstreamCommit: 'wrong' }));
   await assert.rejects(prepareSomnusSourceOverlay(root), /isolated build workspace/);
   await assert.rejects(prepareSomnusSourceOverlay(root, { allowLocalWorkspace: true }), /isolated build workspace/);

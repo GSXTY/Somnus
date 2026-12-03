@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Somnus · 波形证据面板（设计原型）</title>
+<!--
+  设计原型，数据为示意。
+  字段来自 Detector V31 的 review_audit.json / EVENT_FIELDS：
+    判定：status、verdict、reason、decision_source、verification_code
+    时长：duration_s、duration_class、duration_lower_bound_s、observed/onset/recovery
+    幅度：flow_reference_amplitude、flow_interval_amplitude、
+          flow_excursion_remaining_fraction、flow_rms_remaining_fraction
+    设备：cause、pressure_command、max_leak、max_raw_leak
+    标记：quality_flags（漏气高、多脉冲、边界不可见）→ 可靠性 较高/中等/需复核
+  目的：把 Detector 的证据细节用 Somnus 的设计语言重做成波形页右侧面板。
+-->
+<style>
+  :root{
+    --bg:#f2f8f4; --surface:#ffffff; --surface-2:#f6fbf8; --surface-3:#eef6f1;
+    --border:#dfede5; --border-strong:#c4dacc;
+    --ink:#173a2e; --ink-soft:#4f6a61; --muted:#6e8578; --faint:#8fa89a;
+    --teal:#2f7d6b; --teal-deep:#1f5d4e; --teal-soft:#ddefe4; --teal-wash:rgba(47,125,107,.08);
+    --amber:#b7791f; --amber-bg:#fdf3e0; --red:#c0392b; --red-bg:#fbeae7; --blue:#1f5fa8; --blue-bg:#e8f0fa;
+    --radius:10px;
+    --font:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+  }
+  html[data-theme=dark]{
+    --bg:#141d18; --surface:#1a251f; --surface-2:#1e2b24; --surface-3:#24342b;
+    --border:#2c3a33; --border-strong:#45594e;
+    --ink:#e8efea; --ink-soft:#a8b9ae; --muted:#8fa89a; --faint:#6e8578;
+    --teal:#86cdbd; --teal-deep:#a1decf; --teal-soft:#24342b; --teal-wash:rgba(134,205,189,.1);
+    --amber:#e0b155; --amber-bg:#2e2a1c; --red:#f08a7c; --red-bg:#33211e; --blue:#8bb4e8; --blue-bg:#1d2733;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:13px/1.55 var(--font); -webkit-font-smoothing:antialiased;
+  }
+  button{font:inherit;color:inherit;cursor:pointer}
+  svg{display:block}
+
+  /* ---------- 外壳 ---------- */
+  .shell{height:100%;display:flex;flex-direction:column}
+  .topbar{
+    display:flex;align-items:center;gap:12px;padding:0 16px;height:52px;flex:none;
+    border-bottom:1px solid var(--border);background:var(--surface);
+  }
+  .brand{display:flex;align-items:center;gap:8px;font-weight:650;letter-spacing:.01em}
+  .brand i{width:22px;height:22px;border-radius:6px;background:var(--teal);display:grid;place-items:center;color:#fff}
+  .brand small{font-weight:400;color:var(--faint);font-size:10.5px;letter-spacing:.08em}
+  .crumb{color:var(--muted);font-size:12px;margin-left:6px}
+  .crumb b{color:var(--ink)}
+  .spacer{margin-left:auto}
+  .funnel{
+    display:flex;align-items:center;gap:9px;flex-wrap:wrap;
+    padding:0 14px;height:32px;border-radius:8px;background:var(--surface-2);
+    color:var(--ink-soft);font-size:11.5px;font-variant-numeric:tabular-nums;
+  }
+  .funnel b{color:var(--ink);font-weight:650}
+  .funnel .sep{width:1px;height:13px;background:var(--border-strong)}
+  .funnel .rel{display:inline-flex;align-items:center;gap:5px}
+  .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
+  .dot.high{background:#2f7d6b}.dot.mid{background:#c9971f}.dot.low{background:#c0392b}
+  .icon-btn{
+    width:32px;height:32px;display:grid;place-items:center;flex:none;
+    border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);color:var(--ink-soft);
+  }
+  .icon-btn:hover{border-color:var(--teal);color:var(--teal-deep)}
+
+  /* ---------- 主体：波形 + 证据 ---------- */
+  .body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 366px;gap:14px;padding:14px}
+
+  .card{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);overflow:hidden;display:flex;flex-direction:column;min-width:0;min-height:0}
+
+  /* 波形区 */
+  .wave-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)}
+  .wave-head h2{margin:0;font-size:13px;font-weight:650}
+  .wave-head .meta{color:var(--faint);font-size:11px;font-variant-numeric:tabular-nums}
+  .legend{margin-left:auto;display:flex;gap:12px;font-size:10.5px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend i{width:14px;height:8px;border-radius:2px;display:inline-block}
+  .lg-ref{background:var(--teal-soft)}
+  .lg-gap{background:repeating-linear-gradient(45deg,var(--faint) 0 2px,transparent 2px 5px)}
+  .lg-event{border:1px dashed var(--teal)}
+
+  .wave{position:relative;padding:10px 8px 4px;background:var(--surface)}
+  .wave svg{width:100%;height:238px}
+  .axis text{fill:var(--faint);font-size:9.5px;font-family:var(--mono)}
+
+  /* 事件列表 */
+  .list-head{display:flex;align-items:center;gap:8px;padding:8px 14px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface-2)}
+  .list-head h3{margin:0;font-size:11px;letter-spacing:.05em;color:var(--muted);font-weight:600}
+  .list-head .count{margin-left:auto;color:var(--faint);font-size:11px;font-variant-numeric:tabular-nums}
+  .events{flex:1;min-height:0;overflow:auto}
+  .ev{
+    display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:10px;
+    width:100%;padding:9px 14px;border:0;border-bottom:1px solid var(--border);
+    background:transparent;text-align:left;
+  }
+  .ev:hover{background:var(--surface-2)}
+  .ev[aria-selected=true]{background:var(--teal-wash);box-shadow:inset 3px 0 0 var(--teal)}
+  .ev .time{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
+  .ev .what{min-width:0;display:flex;flex-direction:column;gap:1px}
+  .ev .what b{font-size:12.5px;font-weight:600;color:var(--ink)}
+  .ev .what small{font-size:10.5px;color:var(--faint)}
+  .chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:600;white-space:nowrap}
+  .chip.ok{background:var(--teal-soft);color:var(--teal-deep)}
+  .chip.no{background:var(--red-bg);color:var(--red)}
+  .chip.gap{background:var(--blue-bg);color:var(--blue)}
+  .ev .dur{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
+
+  /* 证据面板 */
+  .panel{overflow:auto}
+  .panel-top{padding:12px 14px;border-bottom:1px solid var(--border)}
+  .panel-top .verdict{display:flex;align-items:center;gap:8px}
+  .panel-top h2{margin:0;font-size:14px;font-weight:650}
+  .panel-top .sub{margin:4px 0 0;color:var(--faint);font-size:10.5px;font-family:var(--mono)}
+  .reason{
+    margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--surface-2);
+    color:var(--ink-soft);font-size:11.5px;line-height:1.55;
+  }
+  .reason.bad{background:var(--red-bg);color:var(--red)}
+  .reason.gap{background:var(--blue-bg);color:var(--blue)}
+
+  .group{padding:12px 14px;border-bottom:1px solid var(--border)}
+  .group h3{margin:0 0 9px;font-size:10.5px;letter-spacing:.09em;font-weight:600;color:var(--faint)}
+  .kv{display:flex;align-items:baseline;gap:10px;font-size:11.5px;margin-bottom:6px}
+  .kv:last-child{margin-bottom:0}
+  .kv dt{flex:none;width:88px;color:var(--muted)}
+  .kv dd{margin:0;min-width:0;color:var(--ink-soft);font-variant-numeric:tabular-nums;word-break:break-word}
+  .kv dd.mono{font-family:var(--mono);font-size:11px}
+  .kv dd b{color:var(--ink)}
+
+  /* 幅度对比条 */
+  .amp{display:flex;flex-direction:column;gap:7px;margin-top:2px}
+  .amp-row{display:grid;grid-template-columns:56px 1fr 52px;align-items:center;gap:8px;font-size:11px}
+  .amp-row span:first-child{color:var(--muted)}
+  .bar{height:7px;border-radius:4px;background:var(--surface-3);overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:4px;background:var(--teal)}
+  .bar.ref i{background:var(--border-strong)}
+  .amp-row .val{text-align:right;font-family:var(--mono);color:var(--ink-soft)}
+  .remain{
+    display:flex;align-items:baseline;gap:6px;margin-top:10px;padding:8px 10px;
+    border-radius:8px;background:var(--teal-wash);color:var(--teal-deep);
+  }
+  .remain b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
+  .remain small{font-size:10.5px;color:var(--muted)}
+
+  /* 设备上下文 */
+  .ctx-device{
+    margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--amber-bg);color:var(--amber);
+    font-size:11px;line-height:1.55;
+  }
+
+  /* 标记 */
+  .flags{display:flex;flex-wrap:wrap;gap:6px}
+  .flag{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:6px;font-size:10.5px;background:var(--amber-bg);color:var(--amber)}
+  .flag.sev-s{background:var(--red-bg);color:var(--red)}
+  .flag.sev-a{background:var(--amber-bg);color:var(--amber)}
+  .flag.none{background:var(--surface-2);color:var(--faint)}
+  .rel-line{display:flex;align-items:center;gap:7px;margin-top:10px;font-size:11.5px;color:var(--ink-soft)}
+  .rel-line b{font-weight:650}
+  .hint{margin:8px 0 0;color:var(--faint);font-size:10.5px;line-height:1.55}
+
+  .footnote{padding:10px 14px;color:var(--faint);font-size:10px;line-height:1.6;background:var(--surface-2)}
+
+  /* 抽屉遮罩（窄屏） */
+  .backdrop{display:none}
+
+  @media (max-width:1100px){
+    .body{grid-template-columns:minmax(0,1fr)}
+    .panel{
+      position:fixed;top:52px;right:0;bottom:0;z-index:30;width:min(390px,92vw);
+      border-left:1px solid var(--border);border-radius:0;transform:translateX(100%);
+      transition:transform .18s ease;
+    }
+    body[data-panel=open] .panel{transform:translateX(0)}
+    body[data-panel=open] .backdrop{display:block;position:fixed;inset:52px 0 0 0;z-index:25;background:rgba(12,34,28,.22)}
+    .close{display:grid!important}
+    .funnel{display:none}
+  }
+  .close{display:none;place-items:center;width:26px;height:26px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--muted);margin-left:auto}
+</style>
+</head>
+<body data-theme="light" data-panel="closed">
+
+<div class="shell">
+  <header class="topbar">
+    <div class="brand"><i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 13h4l2-5 3 9 2.5-6 2 2H21"/></svg></i>Somnus<small>工程波形</small></div>
+    <div class="crumb">波形分析 / <b>recording_2026-11-28.csv</b></div>
+    <div class="spacer"></div>
+    <div class="funnel" id="funnel">
+      <span>准入核验 <b>181</b> → 准入 <b>27</b></span>
+      <span class="sep"></span>
+      <span>事件 <b>27</b>（伴随设备变化 <b>24</b>）</span>
+      <span class="sep"></span>
+      <span>数据缺失 <b>4</b> · 排除 <b>0</b></span>
+      <span class="sep"></span>
+      <span class="rel"><i class="dot high"></i>较高 4 <i class="dot mid"></i>中等 8 <i class="dot low"></i>需复核 15</span>
+      <span class="sep"></span>
+      <span>有效采样 <b>3.83h</b> · 密度 <b>7.05</b> 段/有效小时</span>
+    </div>
+    <button type="button" class="icon-btn" id="theme" title="切换明暗" aria-label="切换明暗">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M6 6l1.4 1.4M16.6 16.6 18 18M18 6l-1.4 1.4M7.4 16.6 6 18"/><circle cx="12" cy="12" r="3.4"/></svg>
+    </button>
+  </header>
+
+  <div class="body">
+    <!-- 波形 -->
+    <section class="card">
+      <div class="wave-head">
+        <h2>整夜波形</h2>
+        <span class="meta" id="wave-meta">2026-11-28 · 00:00–03:50 · 原始气流</span>
+        <div class="legend">
+          <span><i class="lg-ref"></i>参考相</span>
+          <span><i class="lg-event"></i>事件区间</span>
+          <span><i class="lg-gap"></i>采样缺口</span>
+        </div>
+      </div>
+      <div class="wave">
+        <svg id="wave" viewBox="0 0 900 238" preserveAspectRatio="none" aria-label="气流波形示意">
+          <defs>
+            <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="6" stroke="currentColor" stroke-width="1.2" opacity=".28"/>
+            </pattern>
+          </defs>
+          <g id="grid"></g>
+          <g id="bands"></g>
+          <g id="gap"></g>
+          <path id="flow" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+          <g id="marks"></g>
+          <g id="axis" class="axis"></g>
+        </svg>
+      </div>
+      <div class="list-head">
+        <h3>候选与事件</h3>
+        <span class="count" id="ev-count">4 项</span>
+      </div>
+      <div class="events" id="events" role="listbox" aria-label="事件列表"></div>
+    </section>
+
+    <!-- 证据 -->
+    <aside class="card panel" id="panel" aria-label="事件证据">
+      <div class="panel-top" id="panel-top"></div>
+      <div id="panel-body"></div>
+      <div class="footnote">
+        工程波形证据，不作诊断依据 · <code>short</code>/<code>truncated</code> 不计正式事件 ·
+        <code>rejected</code> 不等于波形正常 · <code>device_associated</code> 不解释为患者生理异常
+      </div>
+    </aside>
+  </div>
+</div>
+<div class="backdrop" id="backdrop"></div>
+
+<script>
+const EVENTS = [
+  {
+    id: 'E-001', type: '气流减弱', kind: 'reduced', verdict: 'accepted',
+    start: 40.0, end: 58.0, duration: 18.0, cls: 'complete', lower: 14.2,
+    observed: [39.4, 59.1], onset: [38.2, 40.0], recovery: [58.0, 61.5],
+    refAmp: 0.42, evtAmp: 0.13, remain: 32, rms: 28,
+    cause: 'device_associated', pressure: '9.5 cmH2O', leak: 12, rawLeak: 18,
+    source: 'local', code: 'kept_evidence_ok',
+    reliability: '需复核',
+    flags: [
+      { text: '漏气高（最大 12）', sev: 'S' },
+      { text: '多个脉冲合并，需复核', sev: 'A' }
+    ],
+    reason: '证据支持客观减弱，起止边界完整，实际持续 18.0 秒（下界 14.2 秒）大于 10 秒。'
+  },
+  {
+    id: 'E-002', type: '气流减弱', kind: 'reduced', verdict: 'rejected',
+    start: 72.0, end: 80.0, duration: 8.0, cls: 'short', lower: 6.4,
+    observed: [72.0, 80.0], onset: [71.4, 72.0], recovery: [80.0, 82.2],
+    refAmp: 0.38, evtAmp: 0.11, remain: 29, rms: 31,
+    cause: 'unknown', pressure: '—', leak: 4, rawLeak: 5,
+    source: 'local', code: 'duration_short',
+    reliability: '中等',
+    flags: [],
+    reason: '实际时长 8.0 秒不超过 10 秒，仅作辅助波形保留，不计正式事件。'
+  },
+  {
+    id: 'E-003', type: '气流减弱', kind: 'reduced', verdict: 'rejected',
+    start: 132.0, end: 149.0, duration: 17.0, cls: 'truncated', lower: 11.8,
+    observed: [132.0, 149.0], onset: [130.6, 132.0], recovery: [null, null],
+    refAmp: 0.40, evtAmp: 0.12, remain: 30, rms: 26,
+    cause: 'unknown', pressure: '8.0 cmH2O', leak: 6, rawLeak: 7,
+    source: 'model', code: 'boundary_truncated',
+    reliability: '需复核',
+    flags: [{ text: '恢复边界不可见', sev: 'A' }],
+    reason: '一侧边界不可见，仅报告可见部分，单列截断波形，不计正式事件。'
+  },
+  {
+    id: 'E-004', type: '数据缺失', kind: 'gap', verdict: 'gap',
+    start: 96.0, end: 104.0, duration: 8.0, cls: '—', lower: null,
+    observed: [96.0, 104.0], onset: [null, null], recovery: [null, null],
+    refAmp: null, evtAmp: null, remain: null, rms: null,
+    cause: '—', pressure: '—', leak: null, rawLeak: null,
+    source: '—', code: 'sampling_gap',
+    reliability: '—',
+    flags: [{ text: '采样缺口，非呼吸事件', sev: 'A' }],
+    reason: '该区间无有效采样，记录为数据缺失；不为其编造气流证据，也不计入事件。'
+  }
+];
+
+const W = 900, H = 238, PAD_L = 34, PAD_R = 8, PAD_T = 10, PAD_B = 20;
+const DURATION = 230; // 秒（示意，压缩显示）
+const x = (seconds) => PAD_L + (seconds / DURATION) * (W - PAD_L - PAD_R);
+const y = (value) => PAD_T + (1 - Math.max(0, Math.min(1, value))) * (H - PAD_T - PAD_B);
+
+/* 合成波形：基线 + 呼吸起伏 + 两次减弱 + 一段缺口 */
+function flowAt(seconds) {
+  if (seconds > 96 && seconds < 104) return null;
+  const base = 0.62 + 0.05 * Math.sin(seconds / 9.5);
+  const breath = 0.16 * Math.sin(seconds / 2.35) + 0.05 * Math.sin(seconds / 0.83 + 1.1);
+  let scale = 1;
+  if (seconds >= 40 && seconds <= 58) scale = 0.32;
+  if (seconds >= 72 && seconds <= 80) scale = 0.29;
+  if (seconds >= 132 && seconds <= 149) scale = 0.30;
+  return Math.max(0.02, (base + breath) * scale);
+}
+
+function draw() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  for (let v = 0; v <= 1.0001; v += 0.25) {
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', PAD_L); line.setAttribute('x2', W - PAD_R);
+    line.setAttribute('y1', y(v)); line.setAttribute('y2', y(v));
+    line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '1');
+    line.setAttribute('opacity', v === 0 ? '.22' : '.07');
+    line.style.color = 'var(--faint)';
+    grid.append(line);
+  }
+  // 参考相色带
+  const bands = document.getElementById('bands');
+  bands.innerHTML = '';
+  for (const [a, b] of [[12, 22], [24, 36], [62, 70], [86, 94], [110, 122], [160, 172]]) {
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('x', x(a)); rect.setAttribute('width', Math.max(2, x(b) - x(a)));
+    rect.setAttribute('y', PAD_T); rect.setAttribute('height', H - PAD_T - PAD_B);
+    rect.setAttribute('fill', 'var(--teal-soft)'); rect.setAttribute('opacity', '.55');
+    bands.append(rect);
+  }
+  // 采样缺口
+  const gapGroup = document.getElementById('gap');
+  gapGroup.innerHTML = '';
+  const gap = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  gap.setAttribute('x', x(96)); gap.setAttribute('width', x(104) - x(96));
+  gap.setAttribute('y', PAD_T); gap.setAttribute('height', H - PAD_T - PAD_B);
+  gap.setAttribute('fill', 'url(#hatch)');
+  gap.style.color = 'var(--faint)';
+  gapGroup.append(gap);
+
+  // 波形
+  let d = '';
+  let pen = false;
+  for (let s = 0; s <= DURATION; s += 0.25) {
+    const v = flowAt(s);
+    if (v === null) { pen = false; continue; }
+    d += (pen ? ' L' : ' M') + x(s).toFixed(1) + ',' + y(v).toFixed(1);
+    pen = true;
+  }
+  document.getElementById('flow').setAttribute('d', d);
+
+  // 刻度
+  const axis = document.getElementById('axis');
+  axis.innerHTML = '';
+  for (let s = 0; s <= DURATION; s += 30) {
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    t.setAttribute('x', x(s)); t.setAttribute('y', H - 5);
+    t.setAttribute('text-anchor', s === 0 ? 'start' : 'middle');
+    t.textContent = fmt(s) ;
+    axis.append(t);
+  }
+  const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  label.setAttribute('x', PAD_L - 6); label.setAttribute('y', PAD_T + 8);
+  label.setAttribute('text-anchor', 'end'); label.textContent = '气';
+  axis.append(label);
+  const label2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  label2.setAttribute('x', PAD_L - 6); label2.setAttribute('y', y(0) - 2);
+  label2.setAttribute('text-anchor', 'end'); label2.textContent = '0';
+  axis.append(label2);
+}
+
+function fmt(seconds) {
+  const m = Math.floor(seconds / 60), s = Math.round(seconds % 60);
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+function renderMarks() {
+  const marks = document.getElementById('marks');
+  marks.innerHTML = '';
+  EVENTS.forEach(ev => {
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('x', x(ev.start)); rect.setAttribute('y', PAD_T);
+    rect.setAttribute('width', Math.max(3, x(ev.end) - x(ev.start)));
+    rect.setAttribute('height', H - PAD_T - PAD_B);
+    const active = ev.id === state.selected;
+    rect.setAttribute('fill', ev.kind === 'gap' ? 'transparent' : 'var(--teal)');
+    rect.setAttribute('fill-opacity', active ? '.1' : '.04');
+    rect.setAttribute('stroke', 'var(--teal)');
+    rect.setAttribute('stroke-width', active ? '1.5' : '1');
+    rect.setAttribute('stroke-dasharray', '4 3');
+    rect.setAttribute('rx', '3');
+    marks.append(rect);
+    if (active) {
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      t.setAttribute('x', x(ev.start) + 4); t.setAttribute('y', PAD_T + 12);
+      t.style.fill = 'var(--teal-deep)';
+      t.setAttribute('font-size', '10');
+      t.setAttribute('font-family', 'var(--mono)');
+      t.textContent = ev.id + ' · ' + ev.duration.toFixed(1) + 's';
+      marks.append(t);
+    }
+  });
+}
+
+const state = { selected: EVENTS[0].id, dark: false };
+
+function chipFor(ev) {
+  if (ev.kind === 'gap') return '<span class="chip gap">数据缺失</span>';
+  return ev.verdict === 'accepted'
+    ? '<span class="chip ok">保留</span>'
+    : '<span class="chip no">排除</span>';
+}
+
+function renderEvents() {
+  const box = document.getElementById('events');
+  box.innerHTML = '';
+  EVENTS.forEach(ev => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ev';
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', ev.id === state.selected ? 'true' : 'false');
+    const cls = ev.cls === 'short' ? '时长≤10s' : ev.cls === 'truncated' ? '边界截断' : ev.cls === 'complete' ? '完整' : '—';
+    btn.innerHTML =
+      '<span class="time">' + fmt(ev.start) + '–' + fmt(ev.end) + '</span>' +
+      '<span class="what"><b>' + ev.type + '</b><small>' + ev.id + ' · ' + cls + '</small></span>' +
+      chipFor(ev) +
+      '<span class="dur">' + (ev.kind === 'gap' ? '—' : ev.duration.toFixed(1) + 's') + '</span>';
+    btn.addEventListener('click', () => {
+      state.selected = ev.id;
+      renderEvents(); renderMarks(); renderPanel();
+      document.body.dataset.panel = 'open';
+    });
+    box.append(btn);
+  });
+  document.getElementById('ev-count').textContent = EVENTS.length + ' 项';
+}
+
+function kv(label, value, mono) {
+  return '<div class="kv"><dt>' + label + '</dt><dd' + (mono ? ' class="mono"' : '') + '>' + value + '</dd></div>';
+}
+
+function renderPanel() {
+  const ev = EVENTS.find(item => item.id === state.selected);
+  const top = document.getElementById('panel-top');
+  const body = document.getElementById('panel-body');
+  const isGap = ev.kind === 'gap';
+
+  top.innerHTML =
+    '<div class="verdict"><h2>' + ev.type + '</h2>' + chipFor(ev) + '<button type="button" class="close" id="close-panel" aria-label="关闭">×</button></div>' +
+    '<p class="sub">' + ev.id + ' · ' + fmt(ev.start) + '–' + fmt(ev.end) + ' · 录制起点为零</p>' +
+    '<p class="reason ' + (isGap ? 'gap' : ev.verdict === 'rejected' ? 'bad' : '') + '">' + ev.reason + '</p>';
+
+  const relDot = ev.reliability === '需复核' ? 'low' : ev.reliability === '中等' ? 'mid' : 'high';
+  const relLabel = ev.reliability;
+
+  body.innerHTML = [
+    '<div class="group"><h3>判定</h3><dl style="margin:0">' +
+      kv('结论', ev.kind === 'gap' ? '不计事件' : (ev.verdict === 'accepted' ? '<b>保留</b>' : '<b>排除</b>')) +
+      kv('决策来源', ev.source === 'model' ? '模型复核（最终仍按原始数据复算）' : '本地规则') +
+      kv('核验代码', ev.code, true) +
+      (ev.cls !== '—' ? kv('时长分类', ev.cls === 'complete' ? 'complete · 计入正式事件' : ev.cls === 'short' ? 'short · 仅辅助，不计事件' : 'truncated · 仅报告可见部分') : '') +
+    '</dl></div>',
+
+    '<div class="group"><h3>时长与边界</h3><dl style="margin:0">' +
+      kv('实际时长', ev.kind === 'gap' ? '—' : ev.duration.toFixed(1) + ' s') +
+      kv('保守下界', ev.lower === null ? '—' : ev.lower.toFixed(1) + ' s') +
+      kv('实测区间', fmt(ev.start) + ' – ' + fmt(ev.end), true) +
+      kv('起始窗口', ev.onset[0] === null ? '—' : ev.onset[0].toFixed(1) + ' – ' + ev.onset[1].toFixed(1) + ' s', true) +
+      kv('恢复窗口', ev.recovery[0] === null ? '不可见' : ev.recovery[0].toFixed(1) + ' – ' + ev.recovery[1].toFixed(1) + ' s', true) +
+    '</dl></div>',
+
+    isGap ? '' :
+    '<div class="group"><h3>幅度证据</h3>' +
+      '<div class="amp">' +
+        '<div class="amp-row"><span>参考</span><div class="bar ref"><i style="width:' + Math.round(ev.refAmp * 100) + '%"></i></div><span class="val">' + ev.refAmp.toFixed(2) + '</span></div>' +
+        '<div class="amp-row"><span>事件区间</span><div class="bar"><i style="width:' + Math.round(ev.evtAmp * 100) + '%"></i></div><span class="val">' + ev.evtAmp.toFixed(2) + '</span></div>' +
+      '</div>' +
+      '<div class="remain"><b>' + ev.remain + '%</b><small>剩余幅度（谷值法）· RMS 剩余 ' + ev.rms + '%</small></div>' +
+    '</div>',
+
+    '<div class="group"><h3>设备上下文</h3><dl style="margin:0">' +
+      kv('cause', ev.cause === 'device_associated' ? 'device_associated' : ev.cause, true) +
+      kv('压力指令', ev.pressure, true) +
+      kv('漏气峰值', ev.leak === null ? '—' : ev.leak + '（原始 ' + ev.rawLeak + '）', true) +
+    '</dl>' +
+    (ev.cause === 'device_associated'
+      ? '<div class="ctx-device">该气流变化与设备压力/漏气变化同时出现；记录为设备相关，不能据此认定患者生理异常，也不证明因果。</div>'
+      : '') +
+    '</div>',
+
+    '<div class="group"><h3>可核查标记</h3>' +
+      '<div class="flags">' +
+        (ev.flags.length
+          ? ev.flags.map(f => '<span class="flag sev-' + f.sev.toLowerCase() + '">' + f.text + '</span>').join('')
+          : '<span class="flag none">无标记</span>') +
+      '</div>' +
+      '<div class="rel-line"><i class="dot ' + relDot + '"></i>可靠性 <b>' + relLabel + '</b></div>' +
+      '<p class="hint">标记只影响复核优先级，不改变保留/排除结论。</p>' +
+    '</div>'
+  ].join('');
+
+  const close = document.getElementById('close-panel');
+  if (close) close.addEventListener('click', () => { document.body.dataset.panel = 'closed'; });
+}
+
+/* 主题 */
+document.getElementById('theme').addEventListener('click', () => {
+  state.dark = !state.dark;
+  document.documentElement.setAttribute('data-theme', state.dark ? 'dark' : 'light');
+  document.body.dataset.theme = state.dark ? 'dark' : 'light';
+});
+document.getElementById('backdrop').addEventListener('click', () => { document.body.dataset.panel = 'closed'; });
+
+draw();
+renderEvents();
+renderMarks();
+renderPanel();
+window.addEventListener('resize', draw);
+
+/* 便于预览暗色：#dark */
+if (location.hash === '#dark') {
+  state.dark = true;
+  document.documentElement.setAttribute('data-theme', 'dark');
+  document.body.dataset.theme = 'dark';
+}
+</script>
+</body>
+</html>

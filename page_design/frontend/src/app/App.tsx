@@ -23,7 +23,6 @@ import { DSH_IM_PLUGIN, OwnedDshPluginPage } from '../plugins/DshPluginPage';
 import type { OwnedPluginPage } from '../plugins/DshPluginPage';
 import { AIAssistant } from '../chat/AIAssistant';
 import { DocumentLibrary } from '../documents/DocumentLibrary';
-import { AnalysisView } from '../analysis/AnalysisView';
 import { DeepAnalysis } from '../analysis/DeepAnalysis';
 import { SqlQuery } from '../dashboard/SqlQuery';
 import { dataConnectionLabel, useDataConnection } from '../configuration/DataConnection';
@@ -219,13 +218,11 @@ export default function App() {
   useEffect(() => { fetch('/api/health', { cache: 'no-store' }).then(response => response.json()).then(data => { if (data?.app_version) setAppVersion(data.app_version); }).catch(() => {}); }, []);
   useEffect(() => { const onHelp = (event: KeyboardEvent) => { const target = event.target as HTMLElement | null; const typing = target ? ['INPUT', 'TEXTAREA'].includes(target.tagName) : false; if (event.key === '?' && !typing) { event.preventDefault(); setHelpOpen(value => !value); } else if (event.key === 'Escape') setHelpOpen(false); }; window.addEventListener('keydown', onHelp); return () => window.removeEventListener('keydown', onHelp); }, []);
   const [standardView, setStandardView] = useState(() => isStandardView(view) ? view : 'dashboard');
-  const [analysisMounted, setAnalysisMounted] = useState(() => readWorkspaceView(window.location) === 'analysis');
   function activate(next: string) {
     if (next !== 'plugin-config' && !isSettingsView(next)) { setSuggestedPlugin(undefined); setInstalledPluginRequest(undefined); }
     setView(next);
     if (!isSettingsView(next)) setLastContentView(next);
     if (isStandardView(next)) setStandardView(next);
-    if (next === 'analysis') setAnalysisMounted(true);
   }
   const [suggestedPlugin, setSuggestedPlugin] = useState<string>();
   const [installedPluginRequest, setInstalledPluginRequest] = useState<DshPluginRequest>();
@@ -488,7 +485,7 @@ export default function App() {
       </div>
       {contentView === 'documents' && <div className="workspace-panel"><DocumentLibrary /></div>}
       {!settingsOverlay && view === 'settings' && <div className="workspace-panel settings-workspace-panel">
-        <Settings appearanceError={appearanceError} workspace={workspace} startup={startup} onStartupChange={changeStartup} autoRefresh={auto} onAutoRefresh={changeAutoRefresh}
+        <Settings windowsDesktop={desktopPlatform === 'windows'} appearanceError={appearanceError} workspace={workspace} startup={startup} onStartupChange={changeStartup} autoRefresh={auto} onAutoRefresh={changeAutoRefresh}
           dataConnection={dataConnection} appVersion={appVersion} mac={mac} onOpen={changeView} />
       </div>}
       {contentView === 'sql' && <div className="workspace-panel assistant-workspace-panel"><SqlQuery dataConnection={dataConnection} /></div>}
@@ -505,12 +502,6 @@ export default function App() {
         <Plugins tools={workspacePlugins.tools} onOpen={openTool} />
       </div>}
       {contentView === 'deep-analysis' && <div className="workspace-panel deep-analysis-workspace-panel"><DeepAnalysis dataConnection={dataConnection} /></div>}
-      {analysisMounted && <div className="workspace-panel analysis-workspace-panel" hidden={contentView !== 'analysis'}>
-        {workspacePlugins.analysisPath ? <AnalysisView active={view === 'analysis'} path={workspacePlugins.analysisPath} /> :
-          workspacePlugins.status === 'loading' ? <Spin aria-label="读取波形分析入口" /> :
-            <Alert type="warning" message={workspacePlugins.status === 'error' ? '插件入口读取失败' : '波形分析入口暂不可用'}
-              action={<Button size="small" onClick={workspacePlugins.retry}>重试</Button>} />}
-      </div>}
       </Content></Layout>
       {activeDeclarative && <Drawer open aria-label={activeDeclarative.label} title={activeDeclarative.label} width="min(480px, 94vw)" onClose={()=>setActiveDeclarative(undefined)}><DeclarativePlugin pluginId={activeDeclarative.pluginId} document={activeDeclarative.document} onOpen={page=>{setActiveDeclarative(undefined);setActivePluginPage(page);}}/></Drawer>}
       {activePluginPage && <OwnedDshPluginPage key={activePluginPage.id} page={activePluginPage} onClose={() => setActivePluginPage(undefined)} />}
@@ -519,7 +510,7 @@ export default function App() {
       </Modal>}
       {settingsOverlay && <Modal open title="设置" width="min(1100px, calc(100vw - 40px))" className="desktop-settings-dialog"
         footer={null} maskClosable={false} onCancel={closeSettings}>
-        <Settings appearanceError={appearanceError} workspace={workspace} startup={startup} onStartupChange={changeStartup} autoRefresh={auto}
+        <Settings windowsDesktop={desktopPlatform === 'windows'} appearanceError={appearanceError} workspace={workspace} startup={startup} onStartupChange={changeStartup} autoRefresh={auto}
           onAutoRefresh={changeAutoRefresh} dataConnection={dataConnection} appVersion={appVersion} mac={mac}
           expandRunningActivity={expandRunningActivity} onExpandRunningActivity={changeExpandActivity}
           workspaceLinks={workspaceLinks} onWorkspaceLinks={window.somnusWorkspaceWeb ? changeWorkspaceLinks : undefined}
@@ -530,7 +521,7 @@ export default function App() {
       <Modal title="快捷键与说明" open={helpOpen} onCancel={() => setHelpOpen(false)} footer={null} width={460}>
         <KeyboardShortcuts mac={mac} />
       </Modal>
-      <UserDrawer user={selected} source={source} onClose={() => setSelected(null)} onAnalyze={() => changeView('analysis')} />
+      <UserDrawer user={selected} source={source} onClose={() => setSelected(null)} />
     </Layout>
   </ConfigProvider>;
 }

@@ -9,11 +9,13 @@ import { DataConnectionSettings } from './DataConnection';
 import type { DataConnection } from './DataConnection';
 import { ProjectTestSettings } from '../analysis/ProjectTools';
 import './settings.css';
+import { BusinessServerConnection as AccountCenter } from './BusinessServerConnection';
 
 export type StartupPage = 'dashboard' | 'chat';
 export const startupPageKey = 'vvman.startup-page';
 
 const categories = [
+  { key: 'account', title: '账号中心', icon: <KeyOutlined />, terms: '账号 登录 密码 管理员 成员 服务器' },
   { key: 'general', title: '通用', icon: <SettingOutlined />, terms: '外观 启动页 自动刷新 大盘' },
   { key: 'chat', title: '会话与项目', icon: <MessageOutlined />, terms: '权限 只读 修改前确认 项目 归档' },
   { key: 'runtime', title: '任务与诊断', icon: <CodeOutlined />, terms: '长任务 超时 中断 心跳 诊断 日志' },
@@ -70,10 +72,11 @@ type Props = {
   onBusySendMode?: (value: 'queue' | 'steer') => void;
   initialCategory?: SettingsCategory;
   embedded?: boolean;
+  windowsDesktop?: boolean;
 };
 
 export function Settings({ autoRefresh, onAutoRefresh, dataConnection, appVersion, mac, onOpen, workspace, startup, onStartupChange,
-  appearanceError, initialCategory = 'general', embedded = false, expandRunningActivity = false, onExpandRunningActivity,
+  windowsDesktop, appearanceError, initialCategory = 'general', embedded = false, expandRunningActivity = false, onExpandRunningActivity,
   workspaceLinks = false, onWorkspaceLinks, busySendMode = 'queue', onBusySendMode }: Props) {
   const [preferences, updatePreferences, preferenceState] = useUiPreferences();
   const shortcuts=composerShortcutLabels(preferences.sendKey,mac);
@@ -101,6 +104,7 @@ export function Settings({ autoRefresh, onAutoRefresh, dataConnection, appVersio
       {appearanceError && <Alert type="warning" showIcon message={appearanceError} />}
       {preferenceState.error && <Alert type="warning" showIcon message={preferenceState.error} />}
       <h2 id="settings-category-heading">{selected?.title || '没有匹配的设置'}</h2>
+      {selected?.key === 'account' && <AccountCenter windowsDesktop={windowsDesktop} />}
       {selected?.key === 'general' && <>
         <h3 className="settings-subheading">启动</h3>
         <div className="settings-card">

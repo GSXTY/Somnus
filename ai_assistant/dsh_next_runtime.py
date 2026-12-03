@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 import secrets
 import threading
 import uuid
+from pathlib import Path
+from .detection_mcp import DetectionGateway, DetectionMcp
 
 from . import company_runtime
 from .web_data_mcp import DATA_MCP_NAMES, WebDataMcp
@@ -20,6 +22,7 @@ class HostLease:
     provider_metadata: dict | None = None
     subagents: dict = field(default_factory=dict)
     retired_models: list = field(default_factory=list)
+    detection: object | None = None
 
     def close(self):
         self.cancel.set()
@@ -33,6 +36,7 @@ class DshNextRuntime:
     def __init__(self, service):
         self.service = service
         self.host = None
+        self.detection_gateway = DetectionGateway(Path(service.path).parent / 'detection-resources')
 
     def _refresh_model(self, host):
         """Replace only future model admissions, retaining active stream snapshots."""
@@ -90,7 +94,8 @@ class DshNextRuntime:
             settings = self.service.delegation_settings()
             subagents = {'maxDepth': settings['dsh_max_depth'] if settings['enabled'] else 0,
                          'maxActiveSubagents': settings['dsh_max_active']}
-            host = HostLease(uuid.uuid4().hex, cancel, servers, threading.Event(), None, subagents=subagents)
+            host = HostLease(uuid.uuid4().hex, cancel, servers, threading.Event(), None, subagents=subagents,
+                             detection=DetectionMcp(self.detection_gateway, cancel))
             self._refresh_model(host)
             self.host = host
             if previous:
@@ -98,6 +103,7 @@ class DshNextRuntime:
         return {
             'id': host.id,
             'model_token': host.model_token,
+            'detection': {'version': 1, 'token': host.detection.token},
             'data_servers': [{'id': ident, 'token': server.token} for ident, server in servers.items()],
             'subagents': subagents,
             'provider': host.provider_metadata,
@@ -138,4 +144,11 @@ class DshNextRuntime:
     def server(self, ident, server_id, token):
         with self.service.lock:
             server = self.host.servers.get(server_id) if self.host and self.host.id == ident else None
+            return server if server and server.allows(token) else None
+
+
+    def detection_server(self, ident, token):
+        with self.service.lock:
+            host = self.host
+            server = host.detection if host and host.id == ident else None
             return server if server and server.allows(token) else None

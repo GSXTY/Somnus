@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readdir,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pluginBundlePlan,copyPluginSources} from './source-overlay.mjs';
+import {previewBundleEntries} from './release-preview-policy.mjs';
+test('documents runtime ships only self-contained client and notices across installer and future preview',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'somnus-docs-bundle-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const source=join(root,'plugins-ui/somnus-documents');await mkdir(join(source,'dist'),{recursive:true});
+ const runtime=['package.json','index.js','cordis.patch.yml','icon.svg','dist/client.js','dist/THIRD_PARTY_NOTICES.txt'];
+ for(const name of runtime)await writeFile(join(source,name),name==='package.json'?'{"name":"@local/somnus-documents"}':'synthetic '+name);
+ await writeFile(join(source,'.env'),'SYNTHETIC_NEVER_SHIP');await writeFile(join(source,'dist/worker-unused.js'),'must not ship');
+ await mkdir(join(source,'node_modules'));await writeFile(join(source,'node_modules/private.txt'),'must not ship');
+ const output=join(root,'resources/bundles'),plan=await pluginBundlePlan(root,output);await copyPluginSources(plan,output,root);
+ assert.deepEqual((await readdir(join(output,'somnus-documents'))).sort(),['cordis.patch.yml','dist','icon.svg','index.js','package.json']);
+ assert.deepEqual((await readdir(join(output,'somnus-documents/dist'))).sort(),['THIRD_PARTY_NOTICES.txt','client.js']);
+ assert.equal(await readFile(join(output,'somnus-documents/dist/THIRD_PARTY_NOTICES.txt'),'utf8'),'synthetic dist/THIRD_PARTY_NOTICES.txt');
+ assert.deepEqual(previewBundleEntries('somnus-documents'),runtime);
+});

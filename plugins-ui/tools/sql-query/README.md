@@ -13,7 +13,6 @@
 
 - 数据查询：`page_design/frontend/src/dashboard/SqlQuery.tsx`
 - 深度分析：`page_design/frontend/src/analysis/DeepAnalysis.tsx`
-- 波形分析：`desktop/dsh_next/client/NativeWaveform.tsx`
 
 ## 构建
 

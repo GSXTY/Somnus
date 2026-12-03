@@ -7,7 +7,13 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const APP_ID = 'vvfly-respiratory-viewer';
 const HOST = '127.0.0.1';
-const PREFERRED_PORT = 8765;
+// Allow a second, isolated instance (for example a colleague/demo profile) to
+// run alongside the primary one. Default keeps the historical port unchanged.
+function resolveBackendPort(value) {
+  const port = Number(value);
+  return Number.isInteger(port) && port > 1024 && port < 65536 ? port : 8765;
+}
+const PREFERRED_PORT = resolveBackendPort(process.env.SOMNUS_BACKEND_PORT);
 
 function backendCommand({ packaged, resourcesPath, sourceRoot, platform = process.platform, env = process.env }) {
   if (packaged) {
@@ -27,9 +33,11 @@ function backendCommand({ packaged, resourcesPath, sourceRoot, platform = proces
 }
 
 function startupUrl(record, childPid) {
-  if (!Number.isInteger(childPid) || childPid < 1 || record?.pid !== childPid ||
-      !Number.isInteger(record?.port) || record.port < 1 || record.port > 65535) {
-    throw new Error('本机服务返回了无法验证的启动信息。');
+  if (!Number.isInteger(childPid) || childPid < 1 || !Number.isInteger(record?.pid) || record.pid !== childPid) {
+    throw new Error(`无法验证本机服务的进程编号（启动 PID ${childPid}，就绪文件 PID ${Number.isInteger(record?.pid) ? record.pid : '无效'}）。`);
+  }
+  if (!Number.isInteger(record.port) || record.port < 1 || record.port > 65535) {
+    throw new Error(`无法验证本机服务 PID ${childPid} 报告的监听端口。`);
   }
   return `http://${HOST}:${record.port}`;
 }
@@ -40,7 +48,7 @@ function checkHealth(origin, signal) {
     const request = http.get(origin + '/api/health', { agent: false, signal }, response => {
       if (response.statusCode !== 200) {
         response.resume();
-        resolve(false);
+        resolve(`HTTP ${response.statusCode}`);
         return;
       }
       response.setEncoding('utf8');
@@ -48,14 +56,17 @@ function checkHealth(origin, signal) {
       response.on('error', reject);
       response.on('data', chunk => {
         body += chunk;
-        if (body.length > 65536) request.destroy(new Error('本机服务状态响应过大。'));
+        if (body.length > 65536) {
+          resolve('状态响应过大');
+          request.destroy();
+        }
       });
       response.on('end', () => {
         try {
           const health = JSON.parse(body);
-          resolve(health?.app_id === APP_ID && health.framework === 'fastapi');
-        } catch (error) {
-          reject(error);
+          resolve(health?.app_id === APP_ID && health.framework === 'fastapi' ? undefined : '服务身份不匹配');
+        } catch {
+          resolve('状态响应不是有效 JSON');
         }
       });
     });
@@ -66,6 +77,7 @@ function checkHealth(origin, signal) {
 async function waitForBackend({ child, readyFile, getExit, signal, timeoutMs }) {
   const deadline = performance.now() + timeoutMs;
   let origin;
+  let lastHealth;
   while (performance.now() < deadline) {
     signal.throwIfAborted();
     const failure = getExit();
@@ -78,20 +90,33 @@ async function waitForBackend({ child, readyFile, getExit, signal, timeoutMs }) 
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
       }
-      if (record !== undefined) origin = startupUrl(JSON.parse(record), child.pid);
+      if (record !== undefined) {
+        let ready;
+        try { ready = JSON.parse(record); }
+        catch { throw new Error(`无法验证本机服务 PID ${child.pid} 的就绪文件（不是有效 JSON）。`); }
+        origin = startupUrl(ready, child.pid);
+      }
     }
     if (origin) {
       const healthSignal = AbortSignal.any([signal, AbortSignal.timeout(1000)]);
       // An already-bound service may still be finishing its startup.
-      const healthy = await checkHealth(origin, healthSignal).catch(() => false);
+      try {
+        lastHealth = await checkHealth(origin, healthSignal);
+      } catch (error) {
+        if (healthSignal.reason?.name === 'TimeoutError') lastHealth = '请求超时';
+        else if (['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EACCES', 'EPERM', 'EHOSTUNREACH'].includes(error.code)) {
+          lastHealth = error.code;
+        } else lastHealth = '连接失败';
+      }
       signal.throwIfAborted();
       const failure = getExit();
       if (failure) throw failure;
-      if (healthy) return origin;
+      if (lastHealth === undefined) return origin;
     }
     await delay(100, undefined, { signal });
   }
-  throw new Error('等待本机分析服务启动超时。');
+  if (!origin) throw new Error(`本机分析服务启动超时：PID ${child.pid} 尚未写入就绪文件。`);
+  throw new Error(`本机分析服务启动超时：PID ${child.pid} 已报告 ${origin}，/api/health 最近一次检查：${lastHealth}。`);
 }
 
 function startBackend(command, logFile, { timeoutMs = 45_000, shutdownMs = 8_000, env = process.env } = {}) {
@@ -147,8 +172,18 @@ function startBackend(command, logFile, { timeoutMs = 45_000, shutdownMs = 8_000
   return {
     exited,
     ready: waitForBackend({ child, readyFile, getExit: () => exit, signal: control.signal, timeoutMs }),
+    stopTree: async () => {
+      if (process.platform === 'win32' && child && Number.isInteger(child.pid) && child.pid > 0 && child.exitCode === null && !exit) {
+        await new Promise((resolve, reject) => {
+          const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+          killer.once('error', reject);
+          killer.once('exit', code => code === 0 || child.exitCode !== null ? resolve() : reject(new Error('Could not stop the owned Somnus backend tree')));
+        });
+      }
+      return stop();
+    },
     stop,
   };
 }
 
-module.exports = { backendCommand, startBackend };
+module.exports = { backendCommand, startBackend, resolveBackendPort };

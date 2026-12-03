@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "files": {
+    "asar:dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/chunks/issues_manager-ChAfhxvv.js": {
+      "sha256": "cf7dd425a0177dcabf74a34ea1424189dbcb756bd02bcc9922b2995992985267",
+      "codes": ["url-credentials"],
+      "public_source": "https://github.com/ChromeDevTools/devtools-frontend",
+      "reason": "Pinned public Chromium DevTools issue-description text contains an embedded-credentials URL example. This is not a runtime credential. No other lint class is exempt."
+    }
+  }
+}

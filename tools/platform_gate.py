@@ -66,7 +66,7 @@ def validate_assets():
     if manifest.get('schema_version') != 1 or manifest.get('producer') != 'somnus-frontend':
         raise ValueError('Invalid frontend manifest')
     names = ['package.json', 'pnpm-lock.yaml', 'tsconfig.json', 'vite.config.ts', 'build-manifest.mjs',
-             'index.html', 'scripts/make-embed.mjs']
+             'index.html', 'login.html', 'scripts/make-embed.mjs']
     for folder in ('src', 'public'):
         for path in (frontend / folder).rglob('*'):
             if path.is_symlink():

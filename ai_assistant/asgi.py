@@ -23,9 +23,11 @@ from .web_data_mcp import MAX_BODY_BYTES as WEB_MCP_BODY_LIMIT
 
 LIMIT = 15 * 1024 * 1024
 
-def create_router():
+def create_router(*, desktop=None):
     router = APIRouter(prefix='/api/assistant', tags=['assistant'])
-    desktop = DesktopAccess()
+    desktop = desktop or DesktopAccess()
+    from server.business_connection import create_router as create_business_connection_router
+    router.include_router(create_business_connection_router(desktop.allowed))
     default_plugin_owner = os.getenv('VV_MAN_PLUGIN_DEFAULTS_OWNER', '').strip() == '1'
 
     async def service_for(request):
@@ -1043,6 +1045,90 @@ def create_router():
     @router.post('/dsh-next-runtime/{ident}/mcp/{server_id}')
     async def dsh_next_named_mcp(ident: str, server_id: str, request: Request):
         return await dispatch_company_mcp(ident, request, server_id, dsh_next=True)
+
+    async def detection_workspace(request, ref=None, kind=None):
+        from .detection_mcp import DetectionError
+        from fastapi.responses import FileResponse
+        try:
+            if not desktop.allowed(request):
+                raise AssistantError('desktop_required', '请在本机 Somnus 检测工具中打开会话任务。', 403)
+            service = await service_for(request)
+            gateway = service.dsh_next_runtime.detection_gateway
+            if ref is None:
+                result = await anyio.to_thread.run_sync(gateway.workspace_tasks)
+            elif kind == 'csv':
+                _, run = await anyio.to_thread.run_sync(gateway.workspace_job, ref)
+                return FileResponse(run.csv_path, media_type='text/csv', headers={'Cache-Control': 'no-store'})
+            elif kind == 'analysis':
+                row, run = await anyio.to_thread.run_sync(gateway.workspace_job, ref)
+                if run.status != 'done':
+                    raise AssistantError('report_not_ready', '该任务尚未完成，请稍后刷新；不会重新检测。', 409)
+                result = await anyio.to_thread.run_sync(gateway.backend.analysis, row['run'])
+            else:
+                result = await anyio.to_thread.run_sync(gateway.workspace_metadata, ref)
+            return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+        except DetectionError as exc:
+            return JSONResponse({'error': {'code': exc.code, 'message': exc.message}}, status_code=403)
+        except AssistantError as exc:
+            return failure(exc)
+        except Exception:
+            return JSONResponse({'error': {'code': 'report_unavailable', 'message': '原任务或 CSV 暂不可用，请刷新任务列表。'}}, status_code=409)
+
+    @router.get('/detection-workspace/tasks')
+    async def detection_workspace_tasks(request: Request):
+        return await detection_workspace(request)
+
+    @router.get('/detection-workspace/tasks/{ref}')
+    async def detection_workspace_task(ref: str, request: Request):
+        return await detection_workspace(request, ref)
+
+    @router.get('/detection-workspace/tasks/{ref}/csv')
+    async def detection_workspace_csv(ref: str, request: Request):
+        return await detection_workspace(request, ref, 'csv')
+
+    @router.get('/detection-workspace/tasks/{ref}/analysis')
+    async def detection_workspace_analysis(ref: str, request: Request):
+        return await detection_workspace(request, ref, 'analysis')
+
+    def detection_server(request, ident, service):
+        server = service.dsh_next_runtime.detection_server(ident, company_provider_token(request))
+        if server is None:
+            raise AssistantError('invalid_detection_capability', '检测连接授权已失效，请重新连接当前会话。', 403)
+        return server
+
+    @router.post('/dsh-next-runtime/{ident}/detection/resources')
+    async def upload_detection_resource(ident: str, request: Request):
+        from .detection_mcp import DetectionError
+        from urllib.parse import unquote
+        try:
+            service = await service_for(request)
+            server = detection_server(request, ident, service)
+            size = request.headers.get('x-somnus-file-bytes', '')
+            if not size.isdigit():
+                raise AssistantError('invalid_detection_resource', 'CSV 大小声明无效。')
+            result = await server.gateway.ingest(request.headers.get('x-somnus-detection-scope'),
+                request.headers.get('x-somnus-resource-id'), unquote(request.headers.get('x-somnus-file-name', '')),
+                int(size), request.stream(), server.cancel)
+            return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+        except DetectionError as exc:
+            return JSONResponse({'error': {'code': exc.code, 'message': exc.message}}, status_code=400)
+        except AssistantError as exc:
+            return failure(exc)
+        except Exception:
+            return JSONResponse({'error': {'code': 'detection_upload_failed', 'message': 'CSV 上传未完成，请重新选择附件。'}}, status_code=400)
+
+    @router.post('/dsh-next-runtime/{ident}/detection/mcp')
+    async def detection_mcp(ident: str, request: Request):
+        try:
+            service = await service_for(request)
+            server = detection_server(request, ident, service)
+            body = await body_for(request, WEB_MCP_BODY_LIMIT)
+            scope = request.headers.get('x-somnus-detection-scope')
+            approved = request.headers.get('x-somnus-detection-approved') == 'allowed-once'
+            result = await anyio.to_thread.run_sync(server.dispatch, body, scope, approved)
+            return Response(status_code=202) if result is None else JSONResponse(result, headers={'Cache-Control': 'no-store'})
+        except AssistantError as exc:
+            return failure(exc)
 
     def company_provider_token(request, *, anthropic=False):
         if anthropic:

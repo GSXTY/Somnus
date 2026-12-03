@@ -56,6 +56,7 @@ def fail(message, hint=''):
 
 def main():
     parser = argparse.ArgumentParser(description='诊断 ANALYTICS_DB_URL 是否可用')
+    parser.add_argument('--env-file', type=Path, default=ROOT / '.env')
     parser.add_argument('--host')
     parser.add_argument('--port', type=int)
     parser.add_argument('--user')
@@ -68,7 +69,11 @@ def main():
         import getpass
         args.password = getpass.getpass('请输入数据库密码（输入时不显示）：')
 
-    env = load_env()
+    try:
+        env = load_env(args.env_file)
+    except OSError as exc:
+        fail(type(exc).__name__)
+        return 1
     url = args.url or env.get('ANALYTICS_DB_URL', '')
     if not url and args.host and args.user and args.password:
         database = args.database or ''
@@ -81,9 +86,16 @@ def main():
         print('   python tools/check_db.py --host 主机 --user 账号 --password 密码 --database 库名')
         return 2
 
-    config = parse_url(url) if url.startswith(('mysql://', 'mysql+pymysql://', 'sqlite')) else {}
-    if url.startswith('sqlite'):
-        print(f'{OK} 当前是 SQLite：{url}')
+    try:
+        config = parse_url(url)
+        if config['scheme'] not in ('mysql', 'mysql+pymysql', 'sqlite', 'sqlite+pysqlite'):
+            fail('unsupported_url_scheme')
+            return 1
+    except ValueError as exc:
+        fail(type(exc).__name__)
+        return 1
+    if config['scheme'] in ('sqlite', 'sqlite+pysqlite'):
+        print(f'{OK} SQLite configured')
         print('   这是演示库，不是真实 MySQL。要连真实库请把 ANALYTICS_DB_URL 改成 mysql://...')
         return 0
     for key in ('host', 'port', 'user', 'password', 'database'):
@@ -94,7 +106,7 @@ def main():
     print('一、配置')
     print(f'   主机：{config["host"]}:{config["port"]}')
     print(f'   账号：{config["user"]}')
-    print(f'   密码：{config["password"]}')
+    print('   password:********')
     print(f'   库名：{config["database"] or "（未指定）"}')
     if not config['host'] or not config['user'] or not config['password']:
         return 1 if fail('配置不完整', '检查 ANALYTICS_DB_URL 的格式：mysql://用户:密码@主机:端口/库名') else 1
@@ -104,7 +116,7 @@ def main():
         address = socket.gethostbyname(config['host'])
         print(f'{OK} {config["host"]} → {address}')
     except OSError as exc:
-        fail(f'解析失败：{exc}', '地址写错了，或者这台机器 DNS 不可用；可在控制台复制连接地址核对')
+        fail(f'解析失败：{type(exc).__name__}', '地址写错了，或者这台机器 DNS 不可用；可在控制台复制连接地址核对')
         return 1
 
     print('\n三、端口连通')
@@ -129,7 +141,7 @@ def main():
             connect_timeout=10, read_timeout=20,
         )
     except pymysql.err.OperationalError as exc:
-        code, message = exc.args[0], exc.args[1]
+        code = exc.args[0] if exc.args and type(exc.args[0]) is int else None
         if code == 1045:
             fail('账号或密码被拒绝（1045）', '密码不对，或账号不允许从这个 IP 登录；请让对方重置密码后再试')
         elif code == 1049:
@@ -137,10 +149,10 @@ def main():
         elif code == 1044:
             fail(f'没有该库权限（1044）：{config["database"]}', '账号存在但没授权这个库，请让对方授权')
         else:
-            fail(f'连接失败（{code}）：{message}', '把这段报错发给 DBA')
+            fail(f'连接失败（{code}）：{type(exc).__name__}', '把这段报错发给 DBA')
         return 1
     except Exception as exc:
-        fail(f'连接异常：{type(exc).__name__}：{exc}')
+        fail(type(exc).__name__)
         return 1
 
     print(f'{OK} 登录成功')
@@ -158,7 +170,7 @@ def main():
                 names = [row[0] for row in cursor.fetchall()]
                 print('   ' + '、'.join(names) if names else '   （空）')
             except Exception as exc:
-                print(f'   {WARN}无法列出库：{exc}')
+                print(f'   {WARN}无法列出库：{type(exc).__name__}')
 
             if config['database']:
                 print(f'\n六、库 {config["database"]} 里的表（行数为统计值，不扫描大表）')
@@ -184,9 +196,17 @@ def main():
                 cursor.fetchone()
                 print(f'{OK} 可以执行 SELECT')
             except Exception as exc:
-                print(f'{BAD} SELECT 失败：{exc}')
+                print(f'{BAD} SELECT 失败：{type(exc).__name__}')
+                return 1
+    except Exception as exc:
+        fail(type(exc).__name__)
+        return 1
     finally:
-        connection.close()
+        try:
+            connection.close()
+        except Exception as exc:
+            fail(type(exc).__name__)
+            return 1
 
     print('\n完成。若以上全部通过，把 .env 的 ANALYTICS_DB_URL 保留这一条即可，')
     print('再设置 ANALYTICS_SQL_TABLES 限定允许查询的表名。')

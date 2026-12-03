@@ -9,6 +9,7 @@ interface BackendProcess {
   ready: Promise<string>
   exited: Promise<Error>
   stop: () => Promise<void>
+  stopTree?: () => Promise<void>
 }
 
 interface BackendModule {
@@ -84,6 +85,8 @@ export function createSomnusDesktop() {
   let activeOrigin: string | undefined
   let pageQueue = Promise.resolve()
   let primaryFocus: (() => boolean) | undefined
+  let accessGuard: () => Promise<void> = async () => {}
+  let checkForUpdates: (() => void | Promise<void>) | undefined
   let pendingFolder: string | null = null
   let openFolder: ((folder: string) => Promise<void>) | undefined
   let pickFolder: (() => Promise<void>) | undefined
@@ -119,12 +122,16 @@ export function createSomnusDesktop() {
     const { backendCommand, startBackend } = require(join(modules, 'backend.cjs')) as BackendModule
     const profile = profileControls()
     const token = randomBytes(32).toString('hex')
+    const configuredPort = app.commandLine.getSwitchValue('somnus-backend-port');
+    const port = /^\d{4,5}$/.test(configuredPort) && Number(configuredPort) > 1024 && Number(configuredPort) < 65536
+      ? Number(configuredPort) : undefined;
     const env = {
       ...process.env,
       RESPIRATORY_VIEWER_PROJECT_TOKEN: token,
       SOMNUS_DSH_CONFIGURED_PROVIDERS: '1',
       SOMNUS_DOCUMENTS_DIR: join(profile.active.roamingDir, 'documents'),
       SOMNUS_SHARED_DOCUMENTS_DIR: join(process.resourcesPath, 'shared-documents'),
+      ...(port === undefined ? {} : { SOMNUS_BACKEND_PORT: String(port) }),
       ...profile.environment(),
     }
     const command = backendCommand({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, sourceRoot })
@@ -153,7 +160,8 @@ export function createSomnusDesktop() {
   })().catch((error: unknown) => { opening = undefined; throw error })
 
   const navigate = async (page: unknown): Promise<void> => {
-    if (page !== 'workbench' && page !== 'waveform') throw new Error('Unknown Somnus page')
+    await accessGuard()
+    if (page !== 'workbench') throw new Error('Unknown Somnus page')
     const { origin, profileDir, baseDir, modules, token } = await start()
     if (stopped) return
     if (activeOrigin !== origin) localWindow?.destroy()
@@ -174,7 +182,7 @@ export function createSomnusDesktop() {
       const handlers = new Set<string>()
       const windowIpc = {
         handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]) {
-          ipcMain.handle(channel, listener)
+          ipcMain.handle(channel, async (event, ...args) => { await accessGuard(); return listener(event, ...args) })
           handlers.add(channel)
         },
         removeHandler(channel: string) { ipcMain.removeHandler(channel); handlers.delete(channel) },
@@ -215,7 +223,7 @@ export function createSomnusDesktop() {
       try {
         await registerProjectFolders({ ipcMain: windowIpc, dialog, shell, window: created, origin, token })
         if (stopped || created.isDestroyed()) return
-        const local = { ipcMain: windowIpc, dialog, shell, window: created, origin, token, profileDir }
+        const local = { ipcMain: windowIpc, dialog, shell, window: created, origin, token, profileDir, requireLogin: () => accessGuard() }
         const profile = profileControls()
         if (!profile.safeMode) {
           registerAcpAgents({ ...local, app, dshRuntimeDir: baseDir, version: app.getVersion(), WebContentsView, session })
@@ -260,7 +268,7 @@ export function createSomnusDesktop() {
     }
     const window = localWindow
     if (!window || window.isDestroyed()) return
-    await window.loadURL(origin + (page === 'waveform' ? '/events' : '/'))
+    await window.loadURL(origin + '/')
     profiles?.markHealthy()
     if (page === 'workbench' && pendingFolder) {
       const folder = pendingFolder
@@ -291,7 +299,7 @@ export function createSomnusDesktop() {
     const { folderLaunchArgument } = require(join(moduleDirectory(), 'desktop-tray.cjs'))
     const folder = folderLaunchArgument(argv, cwd, process.defaultApp)
     if (!folder) return
-    if (openFolder) void openFolder(folder).catch((error: Error) => dialog.showErrorBox('Somnus', error.message))
+    if (openFolder) void accessGuard().then(() => openFolder?.(folder)).catch((error: Error) => dialog.showErrorBox('Somnus', error.message))
     else pendingFolder = folder
   }
   const setupTray = async () => {
@@ -302,17 +310,32 @@ export function createSomnusDesktop() {
     tray = await createDesktopTray({ Tray, Menu, icon: join(process.resourcesPath, 'somnus.ico'),
       dataDir: profile.active.roamingDir,
       show: () => { if (!primaryFocus?.()) void openHome().catch(report) },
-      openFolder: profile.safeMode || profile.isRecovery ? undefined : () => void openHome().then(() => pickFolder?.()).catch(report),
-      openProfiles: () => void profile.openProfiles().catch(report),
-      openRecovery: () => void profile.openRecovery().catch(report),
+      checkUpdates: checkForUpdates ? () => { try { void Promise.resolve(checkForUpdates?.()).catch(report) } catch (error) { report(error as Error) } } : undefined,
+      openFolder: profile.safeMode || profile.isRecovery ? undefined : () => void accessGuard().then(() => openHome()).then(() => accessGuard()).then(() => pickFolder?.()).catch(report),
+      openProfiles: () => void accessGuard().then(() => profile.openProfiles()).catch(report),
+      openRecovery: () => void accessGuard().then(() => profile.openRecovery()).catch(report),
       quit: () => app.quit() })
     if (stopped) { tray?.destroy(); tray = undefined }
   }
 
   return { start, openHome, launchFolder, setupTray,
+    setCheckForUpdates: (callback: (() => void | Promise<void>) | undefined) => { checkForUpdates = callback },
+    setAccessGuard: (guard: () => Promise<void>) => { accessGuard = guard },
+    resetBackend: async () => {
+      localWindow?.destroy()
+      localWindow = undefined
+      activeOrigin = undefined
+      openFolder = undefined
+      pickFolder = undefined
+      const current = backend
+      backend = undefined
+      opening = undefined
+      if (current?.stopTree) await current.stopTree()
+      else await current?.stop()
+    },
     setPrimaryFocus: (focus: (() => boolean) | undefined) => { primaryFocus = focus },
-    openProfiles: () => profileControls().openProfiles(),
-    openRecovery: (error: Error) => profileControls().openRecovery(error),
+    openProfiles: async () => { await accessGuard(); return profileControls().openProfiles() },
+    openRecovery: async (error: Error) => { await accessGuard(); return profileControls().openRecovery(error) },
     engineEnabled: () => !profileControls().safeMode && !profileControls().isRecovery,
     close: async () => {
     stopped = true

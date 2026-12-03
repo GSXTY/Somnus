@@ -444,7 +444,8 @@ export function ConfigurationCenter({ view, onOpen, windowsDesktop }: {
   const items = configurationSections.map((section, index) => ({ ...section, children: sections[index] }));
   return <div className="configuration-center">
     {windowsDesktop && <ConfigurationCheckpoints open={checkpointsOpen} onClose={() => setCheckpointsOpen(false)} onRestore={onRestore} />}
-    <Tabs key={configurationRevision} activeKey={view} onChange={onOpen} items={items}
+    <Tabs key={configurationRevision} activeKey={view}
+      onChange={onOpen} items={items}
       tabBarExtraContent={windowsDesktop && view === 'config' ? <Button className="settings-toolbar-button"
         icon={<SafetyOutlined />} onClick={() => setCheckpointsOpen(true)}>验证与恢复</Button> : undefined} />
   </div>;

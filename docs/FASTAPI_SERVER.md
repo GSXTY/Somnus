@@ -1,6 +1,6 @@
 # FastAPI 统一服务
 
-统一入口 `launcher.py` 已改用 FastAPI + Uvicorn，工作台 `/`、数据分析 `/events`、原有数据接口和 AI 会话流式接口仍在同一个服务端口。`/docs` 提供 FastAPI 接口文档，`/openapi.json` 提供机器可读契约。本实现不会在后台另起旧 HTTP 服务或代理到第二个端口。
+统一入口 `launcher.py` 提供 FastAPI 工作台、AI 会话以及 Detector V31 的 `/api/expert/runs` 接口。桌面用户从 Somnus 工具中打开“波形分析（Detector）”。`/docs` 和 `/openapi.json` 列出当前运行接口。
 
 ## 本机启动
 
@@ -10,7 +10,7 @@
 python launcher.py --no-browser --port 8765 --data-dir ./data
 ```
 
-可选位置参数仍可传入一份 CSV。没有文件时工作台和 AI 会话可正常打开，数据分析显示等待导入。默认监听 `127.0.0.1`，本机默认 `shared` 模式兼容原浏览器与无 Cookie 的本机 MCP；默认开发数据目录仍为项目的 `data/`，聊天继续使用原 `assistant.sqlite3`。冻结程序使用原来的 LocalAppData 路径，不会重建或清空已有事件库。模型环境配置继续沿用 `ai_assistant/README.md`。
+桌面插件由用户明确选择 CSV，再把原始字节提交检测。启动器兼容旧位置参数，传入路径不会创建检测任务。默认绑定本机地址，聊天继续使用既有配置与数据库。
 
 ## 服务器进程
 
@@ -26,13 +26,13 @@ uvicorn server.app:create_app --factory --host 127.0.0.1 --port 8765 --workers 1
 
 **本轮交付的是服务器服务框架迁移，不是可直接暴露到公网的账号系统。** 对外上线还需统一登录、账号授权、会话所有者和记录访问控制。`shared` 保留原本机共享历史；`isolated` 为每个随机 HttpOnly 浏览器上下文使用 `assistant_sessions/` 中的独立聊天库，不会读取或删除原 `assistant.sqlite3`。同浏览器 Cookie 保留后可恢复该上下文；丢失 Cookie 不等于删除旧库，但没有账号恢复机制。这个浏览器隔离不能替代多人账号权限。
 
-## 当前分析隔离与单 worker 限制
+## Detector 任务与单 worker
 
-`isolated` 的浏览器当前文件和缓存按随机 HttpOnly 会话标识分开，避免两个浏览器互相替换“当前 CSV”；`shared` 明确保持本机所有客户端共用当前文件。现有事件算法经进程内适配器调用，未改阈值、默认 v3 / 8 秒窗口 / 10 秒持续时间或旧事件证据。
+检测任务注册表位于当前服务进程，运行一个 Uvicorn worker。提交和轮询共用同源服务；检测由外部 Detector V31 运行，完成的报告位于数据目录的 `expert-runs/<任务ID>`。正式事件读取发布目录的 `reviewed_events.csv`。
 
-过渡适配层仍需串行绑定原检测模块状态，因此**必须保持一个 Uvicorn worker**，不要启用 `--workers 2`、多副本负载均衡或在同进程同时运行旧 MCP 对全局记录的操作。`WEB_CONCURRENCY` 非 1 会拒绝启动。不同浏览器的上下文隔离不是账号权限；相同文件的复核历史仍共享原有指纹和修订控制。
+旧浏览器页面 `/events` 与 `/index.html` 返回 HTTP 410。旧波形接口、研究批处理程序和呼吸检测 MCP 已退役。原始录制、历史批次、人工标注和 Detector 正式报告保存在原位置。
 
-下一阶段应提取不依赖 HTTP 宿主的解析/记录服务，以显式 `recording_id` 和权限作为输入，再开放多 worker 和异步批处理。
+旧模块、批处理入口和专有回归可按原文件路径从本机 Git 提交 `dda484519cb97d84cdd2884ccbb7fe3b3a19e308` 读取。退役时的源码快照为 `legacy-source-20261201.zip`，SHA-256 为 `a3b8bdce9d26030338ed3218b1c308c0a3d79c797dbba72daa9d669c49da6fb0`。
 
 ## 独立深度分析试用
 
@@ -52,6 +52,6 @@ uvicorn server.app:create_app --factory --host 127.0.0.1 --port 8765 --workers 1
 python -m unittest discover -s tests -p 'test_fastapi*.py' -v
 ```
 
-旧 `event_detection.viewer` 保留供既有模块回归和兼容测试，不再由 `launcher.py` 启动。`/api/health` 的 app_id/version/入口/算法版本字段保留，增加 `framework: fastapi` 与运行边界。`isolated` 人工脚本若分多次请求打开文件/读取波形，需要保留服务返回的会话 Cookie（例如 requests.Session / urllib CookieJar），不能每次请求都使用全新客户端；旧 MCP 默认不保留或配对浏览器 Cookie，因此只在本机 `shared` 模式兼容当前文件。真实进程烟测：`python tests/fastapi_server_smoke.py`。
+运行 `python -m unittest discover -s tests -p test_expert_run_progress.py` 验证外部 CLI 启动、进度和正式结果，使用 `python tests/fastapi_server_smoke.py` 验证服务入口。
 
-本轮交付源码服务器启动流程，未重新制作 Windows EXE。已有 EXE 是旧版本，不会因为源码改变而自动升级。重新打包前需要将新服务模块与 Uvicorn 的动态依赖纳入 PyInstaller 并验证，不能直接复用此前的二进制作为迁移证据。
+本机 Windows 程序使用 `app/` 内的已冻结后端。

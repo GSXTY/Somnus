@@ -136,3 +136,5 @@ cd SomnusNext
 ## 反馈与参与
 
 欢迎通过 [Issues](https://github.com/GSXTY/Somnus/issues)反馈问题或提出建议。反馈时请附版本、系统、复现步骤与经过脱敏的日志；涉及工具或插件时，也请说明接入方式和插件版本。
+
+内测安装包的构建与发布请参阅 [发布流程](docs/RELEASING_BETA.md)。

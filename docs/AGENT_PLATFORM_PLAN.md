@@ -4,9 +4,9 @@
 
 > 深度分析试用更新：新增独立 `deep_analysis/` 模块及同源 `/api/deep-analysis/*`，界面标识为 **DashScope 试用 / DeepAnalyze 协议兼容**，不是已部署的 DeepAnalyze 8B。配置、上传、任务、产物和执行环境与普通聊天分开；默认模型或 Docker 未就绪时明确阻止执行，不自动拉镜像，不在宿主执行生成代码。`isolated` 复用随机浏览器身份隔离所有文件/任务/产物，`shared` 保持本机共享；仍不等于账号权限。
 
-> 服务迁移更新：默认 `launcher.py` 现启动 `server.app` 的 FastAPI / Uvicorn 统一宿主，旧 `event_detection.viewer` 保留为算法/路由兼容边界与回归入口，不再由默认启动器直接监听。部署及 `shared` / `isolated`、单 worker 边界见 [FASTAPI_SERVER.md](FASTAPI_SERVER.md)。数据库日报和每日 CSV 批量任务尚未接入。
+> 当前工作台和 Detector 接口由 `server.app` 提供。检测从桌面工具“波形分析（Detector）”进入，任务调用外部 Detector V31。现行接口和历史源码位置见 [服务说明](FASTAPI_SERVER.md)。
 
-> Somnus 是面向项目协作、公司数据查询、深度分析与工程巡检的 AI Agent。已实现 React 巡检工作台、同源事件检测工作区、会话与项目管理，以及授权工具接入。Windows 桌面支持按会话选择模型或外部 ACP Agent。[模型服务说明](../ai_assistant/README.md)
+> Somnus 是面向项目协作、公司数据查询、深度分析与工程巡检的 AI Agent。已实现 React 巡检工作台、桌面波形检测插件、会话与项目管理，以及授权工具接入。Windows 桌面支持按会话选择模型或外部 ACP Agent。[模型服务说明](../ai_assistant/README.md)
 
 ## 产品定位
 
@@ -18,7 +18,7 @@ Somnus 将会话和项目协作与公司数据工具放在同一工作台。看�
 | --- | --- | --- |
 | 主 Agent | 需求拆分、调度、验收 | 确认需求和数据口径、分派对应功能 agent、审查证据与验收结果；具体实现交由对应子 agent，不直接承担模块编码 |
 | 页面 Agent | `page_design/`、页面导航及必要的纯 HTML 导航衔接 | React 工作台、数据呈现、空态与错误态、响应式布局、入口集成、前端构建与页面测试 |
-| 事件检测 Agent | `event_detection/`、检测与接口相关测试 | 患者流量算法、CSV/波形处理、候选保存、复核/批次/导出、检测服务链路与算法回归 |
+| 事件检测 Agent | `plugins-ui/tools/waveform-detector/`、`server/expert_runs.py` 与相关测试 | 波形显示、外部 Detector 任务、正式审核与导出 |
 | 模型服务 Agent | `ai_assistant/`、会话与上游服务测试 | 模型与外部 ACP 会话、SQLite 历史、流式回答、工具权限及结果回传 |
 | 深度分析 Agent | `deep_analysis/`、分析任务与受限执行测试 | 独立 DashScope 试用配置、文件、协议工具循环、Docker 受限执行和产物，不复用普通聊天上下文或修改检测算法 |
 
@@ -38,12 +38,7 @@ Somnus 将会话和项目协作与公司数据工具放在同一工作台。看�
 
 ### 工作台与检测入口约定
 
-- 统一通过 `launcher.py` 启动，同一服务提供 React 首页 `/` 与事件检测 `/events`。
-- 工具侧栏和工具区从 `/api/plugins` 读取插件入口。“波形分析”以同源 `/events?embedded=1` 嵌入工作台，独立访问 `/events` 仍可用。
-- 已随宿主安装的插件可在 `plugin.json` 的 `workspace_entries` 中声明 `id`、`title`、`slot`、`path`、`mode` 和 `access`。`sidebar` 同时显示在工具侧栏和工具区，`tools` 只显示在工具区。独立页面使用 `standalone`、`plugin-managed` 和插件自身已挂载的 `/module/<key>/`；页面可用 `href="/#plugins"` 返回工具区。`access` 描述数据访问范围，实际校验仍由宿主和工具接口执行。
-- 检测页侧栏“返回数据大盘”及页头“返回主工作台”链接同源 `/`。动态基线 v3 为检测页默认方案；患者流量优化 v4 和幅度规则可手动选择。
-- 工作台合成示例用户与本地 CSV 不自动绑定；入口不携带 `user_id`、`recording_id` 等未经验证的归属参数。必须在检测区明确导入或选择实际记录。
-- 页面源码位于 `page_design/frontend/`，生产资源构建到 `page_design/web/`。开发服务器的代理仅用于前端开发；交付和验收使用统一宿主的实际地址。
+工作台位于同源 `/`。在桌面工具中打开“波形分析（Detector）”，明确选择录制后提交检测。工作台演示用户不会自动绑定本机真实文件，选择录制也不建立数据库用户归属。
 
 ## 系统结构
 
@@ -65,7 +60,7 @@ flowchart TD
     D --> E[候选事件 → 人工复核 → 导出]
 ```
 
-当前 `launcher.py` 由 `server.app` 的 FastAPI / Uvicorn 承载统一 HTTP 服务，调用独立 `agent_core.analytics` 统计服务和 `ai_assistant.asgi` 会话路由。`server_detection` 在进程内按请求上下文适配既有 `event_detection.viewer` 检测逻辑，不另开旧监听端口。统计层不依赖检测算法，不从波形缓存推算用户人口；当前适配层仍限定单 worker，数据库日报接入另行实现。
+`launcher.py` 启动统一的 FastAPI/Uvicorn 服务。统计模块读取其独立数据源，桌面波形插件通过同源 `/api/expert/runs` 提交原始 CSV，并按任务 ID 取回报告和正式事件。
 
 ## 总览与指标
 
@@ -81,11 +76,7 @@ flowchart TD
 
 ## 单用户 / 单记录检测
 
-当前可用流程：总览旁的检测工具 → 打开单份 CSV → 选择检测方案与范围 → 扫描 → 人工复核 → 导出。当前文件未关联数据库用户，不根据 URL 的 user_id 声称已经绑定。
-
-未来数据库流程：查找用户 → 读取该用户的记录列表 → 选定 recording_id → 校验记录归属与读取权限 → 加载该份记录 → 调用现有算法。输入上下文至少包含 user_id、recording_id、file_id/内容指纹与分析范围；切换记录后旧上下文失效。跨文件、跨用户候选不混合。
-
-运营数据使用真实使用记录；检测数据使用完整原始波形；两者通过明确的用户/记录关联对接。候选是工程筛查结果，需人工复核，不作临床 AHI。
+选定 CSV 后运行 Detector，可按原时间轴检查波形、正式事件及审核依据。发布结果含源文件指纹。展示对应用户的记录时须先验证文件归属；演示账户不自动绑定真实数据。
 
 ## 主 Agent 的预期任务协议
 
@@ -112,17 +103,17 @@ flowchart TD
 Data_Agent/
 ├── 启动AI Agent.cmd / launcher.py  # 统一入口
 ├── server/                        # FastAPI 应用工厂、启动与会话上下文
-├── server_detection/              # 现有检测能力的进程内 ASGI 适配
-├── mcp_launcher.py                 # 可选检测 MCP 入口
+├── server/expert_runs.py           # Detector V31 任务与审核结果
+├── plugins-ui/tools/waveform-detector/  # 原生波形检测面板
 ├── agent_core/                     # 共享协调与统计服务；由指定功能 agent 实现
 ├── page_design/                    # 页面 Agent 的总览及共用 UI
-├── event_detection/                # 检测 Agent 的算法、波形及事件存储
+├── plugins/                        # 公司数据与深度分析工具
 ├── tests/                          # 模块与整体回归
 ├── docs/                           # 架构、接口及检测说明
 └── data/                           # 原本机数据，位置不变
 ```
 
-首页 `/`、`/dashboard`；用户总览 `/api/dashboard`；单份检测 `/events`；本地记录清单 `/api/recording-overview`。原 `/api/open`、`/api/detect`、`/api/events` 等保持检测职责。旧 EXE 不会自动获得源码变化，需重新打包。
+工作台入口为 `/`，单份检测由原生插件使用 `/api/expert/runs` 发起。启动参数中的文件不会自动绑定给工作台用户。
 
 ## 本轮验收标准
 
@@ -130,5 +121,5 @@ Data_Agent/
 2. 显式演示模式持续标记数据来源，日期筛选改变查询；演示用户不能开启伪造关联的检测。
 3. 指标遵守并集、日期裁剪、上海午夜、去重和活跃用户天分母规则。
 4. 日期/来源错误给出明确错误，快速切换范围不允许旧响应覆盖新页面。
-5. 检测页明确“当前记录”，算法、标记、批次和导出保持原有流程。
+5. 波形插件展示所选文件，正式事件与原生发布结果一致。
 6. 打包包含页面本地依赖的正确子目录。只修改源码与打包配置，不自动发布新 EXE。

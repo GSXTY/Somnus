@@ -85,6 +85,6 @@ function findTag(el, tag) { return [...el.children.filter(child => child.tagName
   el['refresh'].fire('click'); requests[7].resolve({ok: false, status: 503}); await settle(); assert.match(el['error'].textContent, /503/);
   el['refresh'].fire('click'); await respond(requests[8], {schema_version: 1}); assert.match(el['error'].textContent, /格式或来源/);
   el['refresh'].fire('click'); await respond(requests[9], payload(true)); assert.match(el['error'].textContent, /格式或来源/);
-  assert.match(html, /活跃用户日/); assert.match(html, /href="\/events"/); assert.match(html, /ui\/bootstrap.min.css/);
+  assert.match(html, /活跃用户日/); assert.doesNotMatch(html, /href="\/events"/); assert.match(html, /ui\/bootstrap.min.css/);
   console.log('PASS: user dashboard live/demo separation, ranges, null/zero, SVG gaps, safe text, empty/error/loading states and stale request protection');
 })().catch(error => { console.error(error); process.exitCode = 1; });

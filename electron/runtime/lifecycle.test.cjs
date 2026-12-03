@@ -43,6 +43,7 @@ test('the real IPC lifecycle survives renderer replacement, revalidates host own
   assert.equal((await call).text, 'SYNTHETIC-RESULT');
   assert.equal(finished[0].content, 'SYNTHETIC-RESULT'); assert.equal(finished[0].status, 'complete');
   assert.equal(resets, 0); assert.equal(workflowResets, 0);
-  assert.throws(() => handlers.get('vvman-acp:native-dsh-prompt')(event, { ...input, turnId: 'c'.repeat(32) }), /untrusted/);
+  await assert.rejects(handlers.get('vvman-acp:native-dsh-prompt')(event, { ...input, turnId: 'c'.repeat(32) }), /untrusted/);
+  assert.equal(native.turns.size, 0); assert.equal(finished.length, 1);
   window.emit('closed');
 });

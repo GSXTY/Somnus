@@ -1,0 +1,19 @@
+[Unit]
+Description=Somnus feedback rules weekly report (no client or AI required)
+After=local-fs.target
+[Service]
+Type=oneshot
+User=somnus-gateway
+Group=somnus-gateway
+WorkingDirectory=/opt/somnus-gateway/app
+ExecStart=/usr/bin/flock -n /var/lib/somnus-gateway/feedback-weekly.lock /opt/somnus-gateway/venv/bin/python -m data_gateway --config /etc/somnus-gateway/gateway.env weekly-feedback
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/somnus-gateway
+UMask=0077
+MemoryMax=256M
+TasksMax=16
+TimeoutStartSec=120

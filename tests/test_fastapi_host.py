@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from ai_assistant.service import AssistantService, Config
-from server.app import create_app, default_data_dir
+from server.app import ASSETS, create_app, default_data_dir
 from server.cli import parser
 
 
@@ -28,23 +28,30 @@ class FastAPIHostTests(unittest.TestCase):
     def test_native_fastapi_health_and_documentation(self):
         health = self.client.get('/api/health').json()
         self.assertEqual(health['framework'], 'fastapi')
-        self.assertEqual(health['entrypoints']['events'], '/events')
+        self.assertEqual(health['entrypoints']['detector_api'], '/api/expert/runs')
         self.assertFalse(health['runtime']['authentication'])
         schema = self.client.get('/openapi.json').json()
         self.assertIn('/api/workbench', schema['paths'])
+        self.assertIn('/api/expert/runs', schema['paths'])
+        self.assertNotIn('/api/detect', schema['paths'])
         self.assertIn('/api/assistant/conversations', schema['paths'])
         self.assertIn('swagger-ui', self.client.get('/docs').text)
 
-    def test_built_shell_embedded_analysis_and_fixed_static_assets(self):
-        for route, marker in [('/', 'id="root"'), ('/dashboard', 'id="root"'),
-                              ('/events?embedded=1', '<h1>波形分析</h1>'),
-                              ('/viewer.js', 'embeddedAnalysis'), ('/ui/events.css', '.events-page')]:
+    def test_built_shell_and_retired_viewer_routes(self):
+        built = (ASSETS / 'page_design' / 'web' / 'index.html').is_file()
+        marker = 'id="root"' if built else 'dashboard.js'
+        for route in ('/', '/dashboard'):
             response = self.client.get(route)
             self.assertEqual(response.status_code, 200, route)
             self.assertIn(marker, response.text, route)
+        for route in ('/events?embedded=1', '/index.html'):
+            self.assertEqual(self.client.get(route).status_code, 410, route)
+        for route in ('/viewer.js', '/annotation-model.js', '/ui/events.css', '/api/meta'):
+            self.assertEqual(self.client.get(route).status_code, 404, route)
         import re
         assets = re.findall(r'(?:src|href)="(/workbench-assets/[^\"]+)"', self.client.get('/').text)
-        self.assertGreaterEqual(len(assets), 2)
+        if built:
+            self.assertGreaterEqual(len(assets), 2)
         for asset in assets:
             self.assertEqual(self.client.get(asset).status_code, 200, asset)
 
@@ -53,16 +60,13 @@ class FastAPIHostTests(unittest.TestCase):
                       '/workbench-assets/..%5c..%5crequirements.txt', '/api/not-a-route']:
             self.assertEqual(self.client.get(route).status_code, 404, route)
 
-    def test_plugin_registry_exposes_explicit_record_workspace(self):
+    def test_plugin_registry_keeps_data_tools_and_removes_retired_workspace(self):
         registry = self.client.get('/api/plugins').json()
         plugin = next(plugin for plugin in registry['plugins'] if plugin['key'] == 'respiratory')
-        entry, = plugin['workspace_entries']
-        self.assertEqual(entry, dict(id='analysis', title='波形分析', slot='sidebar',
-                                     path='/events', mode='embedded', access='selected-record'))
-        page = self.client.get(entry['path'])
-        self.assertIn('href="/" class="events-return-link"', page.text)
+        self.assertEqual(plugin['workspace_entries'], [])
+        self.assertTrue({'query_database', 'list_database_schema', 'create_deep_analysis',
+                         'create_deep_analysis_from_query'}.issubset(registry['tools']))
         self.assertIsNone(self.client.get('/api/workbench/users/unknown?source=live').json()['user'])
-        self.assertEqual(self.client.get('/api/meta').status_code, 400)
 
     def test_workbench_nulls_validation_and_population_stay_separate(self):
         demo = self.client.get('/api/workbench?source=demo&model=all').json()
@@ -74,7 +78,6 @@ class FastAPIHostTests(unittest.TestCase):
         self.assertIsNone(self.client.get('/api/workbench/users/unknown?source=live').json()['user'])
         self.assertEqual(self.client.get('/api/workbench/users/unknown?source=demo').status_code, 404)
         self.assertIsNone(self.client.get('/api/dashboard').json()['metrics']['total_users'])
-        self.assertEqual(self.client.get('/api/meta').status_code, 400)
 
     def test_cross_origin_writes_blocked_before_changes(self):
         endpoint = '/api/assistant/conversations'

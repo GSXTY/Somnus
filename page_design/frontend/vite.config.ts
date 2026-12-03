@@ -28,6 +28,7 @@ export default defineConfig({
       ? { minify: false as const }
       : { minify: 'terser' as const, terserOptions: { compress: { passes: 2 }, format: { comments: false } } }),
     rollupOptions: {
+      input: { main: new URL('./index.html', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), login: new URL('./login.html', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1') },
       onwarn(warning, warn) {
         // AntD's React Server Component directives have no effect in this browser-only SPA.
         if (warning.code === 'MODULE_LEVEL_DIRECTIVE' && warning.message.includes('use client')) return;
@@ -39,6 +40,6 @@ export default defineConfig({
     },
     chunkSizeWarningLimit: 1200,
   },
-  server: { proxy: { '/api': 'http://127.0.0.1:8765', '/events': 'http://127.0.0.1:8765' } },
+  server: { proxy: { '/api': 'http://127.0.0.1:8765' } },
 });
 

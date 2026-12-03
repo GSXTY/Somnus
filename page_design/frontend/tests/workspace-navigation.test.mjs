@@ -13,7 +13,7 @@ test('native backend links retain the Somnus chat surface', () => {
 });
 
 test('assistant and analysis deep links survive reload without promoting arbitrary input to a view', () => {
-  for (const view of ['assistant', 'documents', 'analysis']) {
+  for (const view of ['assistant', 'documents', 'deep-analysis']) {
     assert.equal(readWorkspaceView(new URL(`http://127.0.0.1:8765/#${view}`)), view);
     assert.equal(readWorkspaceView(new URL(`http://127.0.0.1:8765/?view=${view}`)), view);
   }
@@ -24,12 +24,13 @@ test('assistant and analysis deep links survive reload without promoting arbitra
   assert.equal(readProjectLaunch(project), 'ws_0123456789ab');
   assert.equal(readProjectLaunch(new URL('http://127.0.0.1:8765/#assistant?project=..%2Fevents')), undefined);
   assert.equal(readWorkspaceView(new URL('http://127.0.0.1:8765/#deep-analysis?task=' + 'b'.repeat(32))), 'deep-analysis');
+  assert.equal(readWorkspaceView(new URL('http://127.0.0.1:8765/#analysis')), 'dashboard');
   assert.equal(readWorkspaceView(new URL('http://127.0.0.1:8765/#unknown')), 'dashboard');
   assert.equal(readWorkspaceView(new URL('http://127.0.0.1:8765/?view=../events')), 'dashboard');
 });
 
 test('view navigation remains in the same shell and preserves unrelated URL state', () => {
-  assert.equal(workspacePath('analysis', 'http://127.0.0.1:44507/?view=assistant&filter=x#assistant'), '/?filter=x#analysis');
+  assert.equal(workspacePath('deep-analysis', 'http://127.0.0.1:44507/?view=assistant&filter=x#assistant'), '/?filter=x#deep-analysis');
   assert.equal(workspacePath('assistant', 'http://127.0.0.1:44507/#analysis'), '/#assistant');
   assert.equal(workspacePath('dashboard', 'http://127.0.0.1:44507/#analysis'), '/');
   assert.equal(isStandardView('analysis'), false);
@@ -51,7 +52,7 @@ test('workbench history skips duplicate routes and truncates forward history aft
 });
 
 test('tools only lists analysis routes and the data and settings sections retain own rail entries', () => {
-  assert.deepEqual(builtInTools.map(item => item.key), ['analysis', 'deep-analysis', 'sql']);
+  assert.deepEqual(builtInTools.map(item => item.key), ['deep-analysis', 'sql']);
   for (const view of ['users', 'devices', 'alerts']) assert.equal(activeRailView(view), 'dashboard');
   assert.equal(activeRailView('settings'), 'settings');
   assert.equal(activeRailView('documents'), 'documents');

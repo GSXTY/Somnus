@@ -10,6 +10,7 @@ import re
 import runpy
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -42,7 +43,8 @@ def verify_service(exe, folder, *, managed=False):
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     data_dir = folder / 'data'
     data_dir.mkdir()
-    env = {**os.environ, 'AI_AGENT_DATA_DIR': str(data_dir)}
+    env = {**os.environ, 'AI_AGENT_DATA_DIR': str(data_dir), 'SOMNUS_PROFILE_CONFIG_ONLY': 'safe',
+           'EXPERT_PYTHON': sys.executable, 'EXPERT_DETECTOR_DIR': str(ROOT / 'tests/fixtures/packaged_detector')}
 
     def read(path, body=None, content_type='application/json'):
         request = urllib.request.Request(base + path, data=body, headers={
@@ -79,18 +81,34 @@ def verify_service(exe, folder, *, managed=False):
             home = read('/').decode('utf-8')
             assets = re.findall(r'(?:src|href)="(/workbench-assets/[^"\s]+)"', home)
             assert assets and all(read(asset) for asset in assets)
-            assert b'export-automatic' in read('/events')
-            assert b'renderEventModeLabel' in read('/viewer.js')
-            assert read('/ui/events.css')
+            assert health['entrypoints']['detector_api'] == '/api/expert/runs'
+            for path, expected in (('/events', 410), ('/viewer.js', 404)):
+                try:
+                    read(path)
+                except urllib.error.HTTPError as error:
+                    assert error.code == expected, (path, error.code)
+                    error.close()
+                else:
+                    raise AssertionError(f'{path} should return {expected}')
             plugin_info = json.loads(read('/api/plugins'))
             assert not plugin_info['errors'], plugin_info['errors']
             assert 'query_database' in plugin_info['tools']
-            metadata = json.loads(read('/api/open', recording(), 'text/csv'))
-            assert metadata['channel_units']['压力'] == 'Pa'
-            body = json.dumps({'file_id': metadata['file_id'], 'profile': 'patient_flow_v4'}).encode('utf-8')
-            detection = json.loads(read('/api/detect', body))
-            assert detection['added'] >= 1
-            assert detection['packet']['run_id']
+            raw = recording()
+            started = json.loads(read('/api/expert/runs', raw, 'text/csv'))
+            run = '/api/expert/runs/' + started['id']
+            deadline = time.monotonic() + 30
+            while True:
+                status = json.loads(read(run))
+                if status['status'] != 'running':
+                    break
+                if time.monotonic() > deadline:
+                    raise RuntimeError('Synthetic Detector publication did not finish')
+                time.sleep(.1)
+            assert status['status'] == 'done', status.get('error')
+            analysis = json.loads(read(run + '/analysis'))
+            assert analysis['source_sha256'] == hashlib.sha256(raw).hexdigest()
+            assert analysis['reviewed_events'] == [{'candidate_id': 'R001', 'start_s': '2', 'end_s': '4'}]
+            assert json.loads(read(run + '/events'))['events'] == analysis['reviewed_events']
             if managed:
                 process.stdin.close()
                 assert process.wait(timeout=15) == 0

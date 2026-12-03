@@ -31,7 +31,7 @@ export async function verifyFrontend(output) {
   }
   // Every entry the desktop shell loads must be present; a missing embed.html
   // turns the sidebar panels blank without failing the build otherwise.
-  for (const entry of ['index.html', 'embed.html']) {
+  for (const entry of ['index.html', 'embed.html', 'login.html']) {
     if (!manifest.assets.some(asset => asset.path === entry)) throw Error('Missing frontend entry: ' + entry);
   }
   for (const asset of manifest.assets) {

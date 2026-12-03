@@ -19,6 +19,7 @@ import workbenchCss from './legacy-workbench.css'
 // 保持一致：home-dashboard.css 整体收在 .somnus-native-home 之下，避免污染宿主样式。
 import homeDashboardCss from '../../../page_design/frontend/src/dashboard/home-dashboard.css'
 import homeShellCss from './home-shell.css'
+import classicHomeCss from './classic-home.css'
 
 const PANEL_ID = 'plugin-home'
 const LOCALE = 'somnus-home-plugin'
@@ -67,6 +68,7 @@ function injectHomeStyles(): () => void {
     homeShellCss,
     workbenchCss,
     `.somnus-native-home {\n${homeDashboardCss}\n}`,
+    classicHomeCss,
   ].join('\n')
   document.head.appendChild(style)
   return () => { style.remove() }
@@ -92,9 +94,9 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
     id: PANEL_ID,
-    order: -10,
+    order: -30,
     locale: LOCALE,
-    label: () => '主页',
+    label: () => '运营总览',
   }, ({ size }: { size: number }) => <HomeIcon size={size} />))
 
   // 4) 仅当用户还没选过面板（activePanelId === null）时，把自己设为默认页。
