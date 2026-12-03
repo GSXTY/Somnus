@@ -115,6 +115,8 @@ jobs:
           path: |
             ${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/resource-manifest.json
             ${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/chunks/issues_manager-*.js
+            ${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/chunks/legacy-*.js
+            ${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/entrypoints/lighthouse_worker/lighthouse_worker.js
           if-no-files-found: ignore
 
 # Only reports and public lint-review inputs are uploaded. No installer, application archive, tag, or Release is published.
