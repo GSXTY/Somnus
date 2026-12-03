@@ -9,15 +9,19 @@
 // the installer directory, so replacing the installation upgrades the plugin
 // without touching the profile.
 //
-// A marker file records every package this module installed. It is the only
-// reason a bundle missing from `dsh.profile.bundles` stays out: the user
-// disabled it, and the installer must never install it back.
+// A marker records seeded or adopted packages so disabling one in the profile
+// persists across launches. Retired packages are never seeded from stale builds.
 
 const fs = require('node:fs');
 const path = require('node:path');
 
 /** Marker recording the packages seeded by the installer. */
 const MARKER_FILE = '.somnus-seeded-bundles.json';
+const RETIRED_BUNDLES = new Map([
+  ['@local/somnus-tool-waveform', 'waveform'],
+  ['@local/somnus-tool-waveform-studio', 'waveform-studio'],
+  ['@local/somnus-waveform-lite', 'waveform-lite'],
+]);
 
 function writeJsonAtomic(file, value) {
   const temporary = `${file}.${process.pid}.${Date.now()}.tmp`;
@@ -114,11 +118,51 @@ function createLink(target, linkPath) {
   else fs.symlinkSync(target, linkPath, 'dir');
 }
 
+/** Check both sources of installation provenance. A user dependency or link takes precedence over an old seed marker. */
+function isRetiredInstallerCopy(profileDir, name, target, dependency, marker) {
+  if (dependency !== undefined) {
+    if (typeof dependency !== 'string' || !dependency.startsWith('link:')) return false;
+    const dependencyPath = path.resolve(profileDir, dependency.slice('link:'.length));
+    if (path.relative(target, dependencyPath) !== '') return false;
+  }
+  const link = path.join(profileDir, 'node_modules', name);
+  try {
+    if (!fs.lstatSync(link).isSymbolicLink()) return false;
+    // The packaged directory may already be gone. Check the junction's stored target.
+    const destination = path.resolve(path.dirname(link), fs.readlinkSync(link));
+    return path.relative(target, destination) === '';
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    const record = marker[name];
+    return dependency !== undefined || (typeof record?.seededAt === 'string' && typeof record?.version === 'string');
+  }
+}
+
+function retireInstallerBundles(manifest, marker, profileDir, bundlesDir, errors) {
+  const retired = [];
+  const dependencies = manifest.dependencies;
+  if (dependencies !== undefined && !isPlainObject(dependencies)) return retired;
+  for (const [name, directory] of RETIRED_BUNDLES) {
+    const bundles = manifest.dsh.profile.bundles;
+    if (!bundles.includes(name) && !Object.hasOwn(dependencies ?? {}, name)) continue;
+    try {
+      if (!isRetiredInstallerCopy(profileDir, name, path.join(bundlesDir, directory), dependencies?.[name], marker)) continue;
+    } catch (error) {
+      errors.push(`${name}: cannot check installed package: ${error.message}`);
+      continue;
+    }
+    manifest.dsh.profile.bundles = bundles.filter(bundle => bundle !== name);
+    if (dependencies) delete dependencies[name];
+    retired.push(name);
+  }
+  return retired;
+}
+
 /**
  * Register installer-shipped plugin bundles in a DSH profile.
  *
  * Called after DSH initializes `<dshHome>/profiles/<profileName>` and before the
- * DSH host loads it. A missing `bundlesDir` or uninitialized profile is a no-op;
+ * DSH host loads it. A missing `bundlesDir` skips seeding and an uninitialized profile is a no-op;
  * any other failure is reported in `errors` and never throws, so the
  * application still starts.
  * @param {{ bundlesDir: string, dshHome: string, profileName?: string,
@@ -132,10 +176,8 @@ function seedBundledPlugins({ bundlesDir, dshHome, profileName = 'desktop', log 
     result.errors.push('seed: bundlesDir and dshHome are required');
     return result;
   }
-  if (!fs.existsSync(bundlesDir)) {
-    log(`bundles directory not found, skipping: ${bundlesDir}`);
-    return result;
-  }
+  const bundlesAvailable = fs.existsSync(bundlesDir);
+  if (!bundlesAvailable) log(`bundles directory not found, skipping seeding: ${bundlesDir}`);
   const profileDir = path.join(dshHome, 'profiles', profileName);
   const manifestFile = path.join(profileDir, 'package.json');
   if (!fs.existsSync(manifestFile)) {
@@ -167,11 +209,13 @@ function seedBundledPlugins({ bundlesDir, dshHome, profileName = 'desktop', log 
     return result;
   }
 
+  const retired = retireInstallerBundles(manifest, marker, profileDir, bundlesDir, result.errors);
   const bundles = manifest.dsh.profile.bundles;
-  let changed = false;
   let markerChanged = false;
   const seededAt = new Date().toISOString();
-  for (const bundle of collectBundles(bundlesDir, log, result.errors)) {
+  const candidates = bundlesAvailable ? collectBundles(bundlesDir, log, result.errors) : [];
+  for (const bundle of candidates) {
+    if (RETIRED_BUNDLES.has(bundle.name)) continue;
     if (bundles.includes(bundle.name)) {
       result.alreadyPresent.push(bundle.name);
       // Adopt a bundle the user installed by hand before the installer shipped
@@ -211,34 +255,29 @@ function seedBundledPlugins({ bundlesDir, dshHome, profileName = 'desktop', log 
     }
     marker[bundle.name] = { version: bundle.version, seededAt };
     result.added.push(bundle.name);
-    changed = true;
+    markerChanged = true;
   }
 
-  if (!changed) {
-    if (markerChanged) {
-      try {
-        writeJsonAtomic(markerFile, marker);
-      } catch (error) {
-        result.errors.push(`marker: cannot write ${markerFile}: ${error.message}`);
-      }
+  if (retired.length || result.added.length) {
+    try {
+      writeJsonAtomic(manifestFile, manifest);
+    } catch (error) {
+      result.errors.push(`profile: cannot write ${manifestFile}: ${error.message}`);
+      result.added.length = 0;
+      return result;
     }
-    log(`nothing to seed (added 0, present ${result.alreadyPresent.length}, skipped ${result.skipped.length})`);
-    return result;
   }
-  try {
-    writeJsonAtomic(manifestFile, manifest);
-  } catch (error) {
-    result.errors.push(`profile: cannot write ${manifestFile}: ${error.message}`);
-    result.added.length = 0;
-    return result;
+  if (markerChanged) {
+    try {
+      writeJsonAtomic(markerFile, marker);
+    } catch (error) {
+      result.errors.push(`marker: cannot write ${markerFile}: ${error.message}`);
+    }
   }
-  try {
-    writeJsonAtomic(markerFile, marker);
-  } catch (error) {
-    result.errors.push(`marker: cannot write ${markerFile}: ${error.message}`);
-  }
-  log(`seeded ${result.added.join(', ') || 'nothing'}`);
+  if (retired.length) log(`unregistered retired bundles: ${retired.join(', ')}`);
+  if (result.added.length) log(`seeded ${result.added.join(', ')}`);
+  else log(`nothing to seed (added 0, present ${result.alreadyPresent.length}, skipped ${result.skipped.length})`);
   return result;
 }
 
-module.exports = { MARKER_FILE, seedBundledPlugins };
+module.exports = { MARKER_FILE, RETIRED_BUNDLES, seedBundledPlugins };

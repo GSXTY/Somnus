@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import anyio
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from app_version import APP_ID, APP_VERSION
@@ -16,7 +16,6 @@ from agent_core.analytics import dashboard as user_dashboard
 from agent_core.workbench import dashboard as workbench_dashboard, user_detail
 from ai_assistant.service import AssistantService
 from ai_assistant.web_data_mcp import data_mcp_inventory
-from event_detection.patient_flow_v4 import VERSION as PATIENT_VERSION
 from mcp_connectors.asgi import create_router as create_mcp_router
 from mcp_connectors.registry import Registry as McpRegistry
 from server.paths import ROOT, default_data_dir
@@ -84,8 +83,7 @@ def mount_plugin_pages(app):
 def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_management=None, managed_desktop=False):
     """Application factory for ``uvicorn server.app:create_app --factory``.
 
-    Detection is session isolated but the transitional compatibility bridge is
-    process local, so this release requires exactly one Uvicorn worker.
+    The external Detector job registry is process local and uses one Uvicorn worker.
     """
     workers = os.getenv('WEB_CONCURRENCY', '1')
     if workers not in ('', '1'):
@@ -122,12 +120,19 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
     report_presence = (managed_desktop and sys.platform == 'win32' and session_mode == 'shared'
                        and remote_data.mode == 'remote' and os.getenv('SHARE_MODE', '').strip() != '1')
 
+    async def report_authenticated_presence():
+        while remote_data.mode == 'remote':
+            gate = getattr(app.state, 'desktop_login_gate', None)
+            if gate is None or (await anyio.to_thread.run_sync(gate.status))['authenticated']:
+                await anyio.to_thread.run_sync(remote_data._send_presence, APP_VERSION, abandon_on_cancel=True)
+            await anyio.sleep(60)
+
     @asynccontextmanager
     async def lifespan(app):
         try:
             if report_presence:
                 async with anyio.create_task_group() as tasks:
-                    tasks.start_soon(remote_data.report_presence, APP_VERSION)
+                    tasks.start_soon(report_authenticated_presence)
                     try:
                         yield
                     finally:
@@ -146,6 +151,16 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
     app.state.session_mode = session_mode
     local_windows_desktop = (managed_desktop and sys.platform == 'win32' and session_mode == 'shared'
                              and os.getenv('SHARE_MODE', '').strip() != '1')
+    app.state.business_connection_enabled = local_windows_desktop
+    if local_windows_desktop:
+        from server.business_connection import BusinessConnection
+        app.state.business_connection = BusinessConnection(folder)
+        from server.desktop_login import DesktopLogin, DesktopLoginMiddleware
+        app.state.desktop_login_gate = DesktopLogin(app.state.business_connection)
+        app.add_middleware(DesktopLoginMiddleware, gate=app.state.desktop_login_gate)
+        from server.remote_data import AccountSqlRemoteData,SqlRoutedRemoteData
+        remote_data=SqlRoutedRemoteData(remote_data,AccountSqlRemoteData(app.state.business_connection,app.state.desktop_login_gate))
+        app.state.remote_data=remote_data
     if mcp_management is None:
         mcp_management = session_mode == 'shared'
     app.state.mcp_registry = McpRegistry(
@@ -183,13 +198,10 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
     @app.get('/api/health', tags=['运行状态'])
     def health():
         return dict(app_id=APP_ID, app_version=APP_VERSION, framework='fastapi',
-                    entrypoints=dict(workbench='/', events='/events'),
-                    detection_profiles=dict(patient_flow_v4=PATIENT_VERSION),
+                    entrypoints=dict(workbench='/', detector_api='/api/expert/runs'),
                     runtime=dict(workers=1, session_mode=session_mode,
-                                 detection_state='browser_session' if session_mode == 'isolated' else 'local_shared',
                                  authentication=False, database_connected=False,
-                                 assistant_scope='browser_session' if session_mode == 'isolated' else 'local_shared',
-                                 detection_limits=app.state.detection_runtime.limits))
+                                 assistant_scope='browser_session' if session_mode == 'isolated' else 'local_shared'))
 
     @app.get('/api/plugins', tags=['运行状态'])
     def plugins():
@@ -205,8 +217,9 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
     async def workbench(request: Request):
         if share_mode() and _query(request).get('source', ['demo'])[0] == 'live':
             return share_denied()
-        if not share_mode() and remote_data.mode != 'local':
-            return await remote_data.relay(request)
+        dashboard_remote=getattr(remote_data,'dashboard_remote_data',remote_data)
+        if not share_mode() and dashboard_remote.mode != 'local':
+            return await dashboard_remote.relay(request)
         try:
             return await anyio.to_thread.run_sync(workbench_dashboard, _query(request))
         except ValueError as exc:
@@ -236,8 +249,9 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
     async def sql_schema(request: Request):
         if share_mode():
             return share_denied()
-        if remote_data.mode != 'local':
-            return await remote_data.relay(request)
+        sql_remote=getattr(remote_data,'sql_remote_data',remote_data)
+        if sql_remote.mode != 'local':
+            return await sql_remote.relay(request)
         from agent_core.sql_access import SqlAccessError, SqlSettings, schema as read_schema
         try:
             settings = SqlSettings.from_env()
@@ -250,8 +264,9 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
     async def sql_query(request: Request):
         if share_mode():
             return share_denied()
-        if remote_data.mode != 'local':
-            return await remote_data.relay(request)
+        sql_remote=getattr(remote_data,'sql_remote_data',remote_data)
+        if sql_remote.mode != 'local':
+            return await sql_remote.relay(request)
         from agent_core.sql_access import SqlAccessError, SqlSettings, run
         body = await _json_body(request)
         if body is None:
@@ -265,8 +280,9 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
     async def sql_ask(request: Request):
         if share_mode():
             return share_denied()
-        if remote_data.mode != 'local':
-            return await remote_data.relay(request)
+        sql_remote=getattr(remote_data,'sql_remote_data',remote_data)
+        if sql_remote.mode != 'local':
+            return await sql_remote.relay(request)
         from agent_core.sql_access import SqlAccessError
         from agent_core.sql_agent import ask
         body = await _json_body(request)
@@ -277,8 +293,75 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
         except SqlAccessError as exc:
             return JSONResponse({'error': str(exc)}, status_code=400)
 
+    @app.post('/api/sql/propose')
+    async def sql_propose(request:Request):
+        if share_mode():return share_denied()
+        sql_remote=getattr(remote_data,'sql_remote_data',remote_data)
+        if sql_remote.mode!='local':return await sql_remote.relay(request)
+        return JSONResponse({'error':'本机未启用独立 SQL 建议接口。'},status_code=404)
+
+    @app.post('/api/expert/runs', tags=['专家检测'])
+    async def expert_start(request: Request):
+        """启动一次 Detector V31 审核（子进程），立即返回任务标识。"""
+        if share_mode():
+            return share_denied()
+        from server import expert_runs
+        from urllib.parse import unquote
+        raw = await request.body()
+        if not raw:
+            return JSONResponse({'error': '请求体为空：请把 CSV 原始字节放在 body 里。'}, status_code=400)
+        filename = unquote(request.headers.get('x-filename', 'recording.csv'))
+        mode = (request.headers.get('x-mode') or 'light').strip().lower()
+        try:
+            return expert_runs.start(raw, filename, mode)
+        except ValueError as exc:
+            return JSONResponse({'error': str(exc)}, status_code=400)
+
+    @app.get('/api/expert/runs/{run_id}', tags=['专家检测'])
+    async def expert_status(run_id: str):
+        from server import expert_runs
+        try:
+            return expert_runs.summary(run_id)
+        except KeyError:
+            return JSONResponse({'error': '任务不存在'}, status_code=404)
+
+    @app.get('/api/expert/runs/{run_id}/events', tags=['专家检测'])
+    async def expert_events(run_id: str):
+        from server import expert_runs
+        try:
+            return {'events': expert_runs.events(run_id)}
+        except KeyError:
+            return JSONResponse({'error': '任务不存在'}, status_code=404)
+
+    @app.get('/api/expert/runs/{run_id}/analysis', tags=['专家检测'])
+    async def expert_analysis(run_id: str):
+        """Detector 的结构化结果：呼吸周期、峰值、包络、事件与准入漏斗。"""
+        from server import expert_runs
+        try:
+            return expert_runs.analysis(run_id)
+        except KeyError:
+            return JSONResponse({'error': '任务不存在或还没有报告'}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({'error': str(exc)}, status_code=422)
+
+    @app.get('/api/expert/runs/{run_id}/report', tags=['专家检测'])
+    async def expert_report(run_id: str, name: str = 'comparison.html'):
+        from server import expert_runs
+        try:
+            path, media = expert_runs.report_file(run_id, name)
+        except KeyError:
+            return JSONResponse({'error': '报告不存在'}, status_code=404)
+        return FileResponse(path, media_type=media, filename=None)
+
     from ai_assistant.asgi import create_router
-    app.include_router(create_router())
+    from ai_assistant.project_access import DesktopAccess
+    desktop_access = DesktopAccess()
+    app.include_router(create_router(desktop=desktop_access))
+    if local_windows_desktop:
+        from server.desktop_login import create_router as create_desktop_login_router
+        app.include_router(create_desktop_login_router(desktop_access.allowed))
+        from server.team_feedback import create_router as create_team_feedback_router
+        app.include_router(create_team_feedback_router(desktop_access.allowed))
     from deep_analysis.service import DeepAnalysisService
     from deep_analysis.config import Config as DeepAnalysisConfig
     from deep_analysis.asgi import create_router as create_deep_analysis_router
@@ -297,12 +380,7 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
         return await remote_data.relay(request)
 
     app.include_router(create_deep_analysis_router(relay=relay_deep_analysis if remote_data.mode != 'local' else None))
-    from server_detection import install_routes
-    install_routes(app, folder, initial_file=initial_file or os.getenv('RESPIRATORY_CSV') or None,
-                   session_mode=session_mode, session_events=managed_desktop and session_mode == 'shared')
-
     page = ASSETS / 'page_design'
-    event = ASSETS / 'event_detection'
 
     def file(path, media_type=None):
         if not path.is_file():
@@ -321,14 +399,11 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
 
     @app.get('/events', include_in_schema=False)
     @app.get('/index.html', include_in_schema=False)
-    def events():
-        return file(event / 'index.html', 'text/html')
+    def retired_viewer():
+        return PlainTextResponse('此入口已退役。请在 Somnus 的工具中打开“波形分析（Detector）”。', status_code=410)
 
-    static = {'/viewer.js': (event / 'viewer.js', 'text/javascript'),
-              '/annotation-model.js': (event / 'annotation-model.js', 'text/javascript'),
-              '/dashboard.js': (page / 'dashboard.js', 'text/javascript'),
+    static = {'/dashboard.js': (page / 'dashboard.js', 'text/javascript'),
               '/dashboard.css': (page / 'dashboard.css', 'text/css'),
-              '/ui/events.css': (page / 'events.css', 'text/css'),
               '/ui/bootstrap.min.css': (page / 'vendor/bootstrap.min.css', 'text/css')}
     for route, (path, media_type) in static.items():
         def make_file_handler(path, media_type):
@@ -339,5 +414,5 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
     web = page / 'web'
     if web.is_dir():
         app.mount('/workbench-assets', StaticFiles(directory=web), name='workbench-assets')
-    workspace_paths = mount_plugin_pages(app) | {'/events'}
+    workspace_paths = mount_plugin_pages(app)
     return app

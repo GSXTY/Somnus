@@ -7,9 +7,6 @@
  *   antd / @ant-design/icons 从 page_design/frontend/node_modules 解析后打进 bundle；react 与 react-dom 由宿主模块表提供（external），避免出现第二份 React DOM。
  *
  * 与内置工具页构建的对应关系（desktop/dsh_next/client/overlay.mjs）：
- *   - 波形子页面的 `?somnus-native` 资源导入，复用内置构建用的同一个 esbuild 插件
- *     （desktop/dsh_next/client/waveform-build.mjs），保证 viewer.js / annotation-model.js
- *     的补丁与资源内联方式与内置版完全一致；
  *   - .css 用 `text` loader 变成字符串，由 src/entry.tsx 自己注入 <style>
  *     （内置版是打进客户端 CSS 文件，最终规则相同）。
  *
@@ -18,7 +15,7 @@
 import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
 const PACKAGE_ID = '@local/somnus-tool-sql'
 const require = createRequire(import.meta.url)
@@ -26,11 +23,8 @@ const require = createRequire(import.meta.url)
 const pluginRoot = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(pluginRoot, '..', '..', '..')
 const frontendNodeModules = join(repoRoot, 'page_design', 'frontend', 'node_modules')
-const waveformPluginPath = join(repoRoot, 'desktop', 'dsh_next', 'client', 'waveform-build.mjs')
 
 const esbuild = require(join(frontendNodeModules, 'esbuild'))
-// 复用内置构建对 event_detection 资源（?somnus-native）的处理，避免两套实现漂移。
-const { waveformBuildPlugin } = await import(pathToFileURL(waveformPluginPath).href)
 
 const entry = join(pluginRoot, 'src', 'entry.tsx')
 const outDir = join(pluginRoot, 'dist')
@@ -39,7 +33,6 @@ const outFile = join(outDir, 'client.js')
 console.log(`[somnus-tool-sql] entry: ${entry}`)
 console.log(`[somnus-tool-sql] esbuild: ${esbuild.version}`)
 console.log(`[somnus-tool-sql] node paths: ${frontendNodeModules}`)
-console.log(`[somnus-tool-sql] waveform plugin: ${waveformPluginPath}`)
 
 const result = await esbuild.build({
   entryPoints: [entry],
@@ -54,9 +47,6 @@ const result = await esbuild.build({
   external: ['react', 'react-dom'],
   // CSS 当字符串导入，由 entry.tsx 自己注入 <style>。
   loader: { '.css': 'text' },
-  // NativeWaveform 的 index.html / viewer.js / annotation-model.js / dashboard.css / events.css
-  // 走 ?somnus-native 后缀，交给内置构建同一个插件处理。
-  plugins: [waveformBuildPlugin],
   nodePaths: [frontendNodeModules],
   minify: false,
   legalComments: 'none',

@@ -7,7 +7,7 @@ import { waveformOption } from '../analysis/chartOptions';
 import { formatNumber, formatOffset, createLatestGate } from '../shared/logic.mjs';
 import type { Source, UserDetail, UserRow } from '../shared/types';
 
-export function UserDrawer({ user, source, onClose, onAnalyze }: { user: UserRow | null; source: Source; onClose: () => void; onAnalyze: () => void }) {
+export function UserDrawer({ user, source, onClose }: { user: UserRow | null; source: Source; onClose: () => void }) {
   const [detail, setDetail] = useState<UserDetail | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -40,7 +40,6 @@ export function UserDrawer({ user, source, onClose, onAnalyze }: { user: UserRow
       {currentDetail.events.length ? <Timeline className="candidate-timeline" items={currentDetail.events.map(event => ({ key: event.id, color: focusedEvent === event.id ? 'blue' : 'gray', children: <Button type="text" className="timeline-button" onClick={() => {
         setFocusedEvent(event.id); chart.current?.dispatchAction({ type: 'dataZoom', startValue: Math.max(0, event.start - 90), endValue: Math.min(currentDetail.waveform.duration_seconds, event.end + 90) });
       }}>{formatOffset(event.start)} – {formatOffset(event.end)} <Tag>{event.type}</Tag><span>定位波形 →</span></Button> }))} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无演示候选" />}
-      <a href="#analysis" onClick={event => { event.preventDefault(); onClose(); onAnalyze(); }}>在波形分析中打开本地 CSV</a>
     </> : <Empty description="未取得用户详情" />}
   </Drawer>;
 }

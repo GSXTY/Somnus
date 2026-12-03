@@ -15,7 +15,7 @@ test('SomnusNext has independent product identity and isolated default configura
   assert.ok(desktop.includes("SOMNUS_DSH_CONFIGURED_PROVIDERS: '1'"));
   assert.ok(!desktop.includes("join(app.getPath('appData'), 'RespiratoryViewer')"));
   const main = await readFile(new URL('./standalone-main.mjs', import.meta.url), 'utf8');
-  assert.ok(main.includes('startAcpHost(service.profileDir)'));
+  assert.match(main,/startAcpHost\(service\.profileDir,\s*isCurrent\)/);
   assert.ok(main.includes("SOMNUS_ACP_CWD: join(profileDir, 'workspace')"));
 });
 

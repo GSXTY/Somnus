@@ -20,7 +20,7 @@ export function frontendBuildManifest() {
   configResolved(config) { root = config.root; output = path.resolve(root, config.build.outDir); },
   async writeBundle() {
    await makeEmbed(output);
-   const sources = ['package.json', 'pnpm-lock.yaml', 'tsconfig.json', 'vite.config.ts', 'build-manifest.mjs', 'index.html', 'scripts/make-embed.mjs'];
+   const sources = ['package.json', 'pnpm-lock.yaml', 'tsconfig.json', 'vite.config.ts', 'build-manifest.mjs', 'index.html', 'login.html', 'scripts/make-embed.mjs'];
    for (const directory of ['src', 'public']) {
     const location = path.join(root, directory);
     const info = await lstat(location).catch(error => { if (error.code === 'ENOENT') return null; throw error; });

@@ -10,7 +10,7 @@ test('deep analysis is a separate in-shell route and command, preserving the wav
   assert.equal(workspacePath('deep-analysis', 'http://localhost/?filter=YA70#analysis'), '/?filter=YA70#deep-analysis');
   assert.equal(isStandardView('deep-analysis'), false);
   assert.equal(commands.filter(item => item.key === 'deep-analysis').length, 1);
-  assert.equal(readWorkspaceView(new URL('http://localhost/#analysis')), 'analysis');
+  assert.equal(readWorkspaceView(new URL('http://localhost/#analysis')), 'dashboard');
 });
 
 test('status and blocked tasks remain explicit; no execution-ready fallback is invented', async t => {

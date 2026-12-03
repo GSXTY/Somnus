@@ -1,6 +1,6 @@
 const standard = new Set(['dashboard', 'devices', 'users', 'alerts']);
 // Views addressed by hash so a reload keeps the user on the same tool.
-const routed = new Set(['assistant', 'documents', 'analysis', 'deep-analysis', 'sql', 'plugins', 'models', 'mcp', 'skills', 'plugin-config', 'config', 'settings']);
+const routed = new Set(['assistant', 'documents', 'deep-analysis', 'sql', 'plugins', 'models', 'mcp', 'skills', 'plugin-config', 'config', 'settings']);
 
 export function readProjectLaunch(location) {
   return /^#assistant\?project=(ws_[a-f0-9]{12})$/.exec(location.hash)?.[1];

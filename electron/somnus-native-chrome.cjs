@@ -23,7 +23,7 @@ function registerNativeChrome({ ipcMain, getWindow, rendererOrigin, nativeTheme,
   };
   const applicationItems = copy => {
     const labels = actionLabels();
-    const entries = [[actions.openProfiles, labels.profiles], [actions.openRecovery, labels.recovery], [actions.openLogs, labels.logs]]
+    const entries = [[actions.checkUpdates, /^zh/i.test(language) ? "\u68c0\u67e5\u66f4\u65b0\u2026" : "Check for Updates\u2026"], [actions.openProfiles, labels.profiles], [actions.openRecovery, labels.recovery], [actions.openLogs, labels.logs]]
       .filter(([run]) => typeof run === 'function')
       .map(([run, label]) => ({ label, click: runAction(run) }));
     const items = [{ role: 'about', label: copy.about }];

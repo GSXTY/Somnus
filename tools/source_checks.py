@@ -8,9 +8,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_FOLDERS = (
-    'agent_core', 'ai_assistant', 'batch_analysis_trial', 'data_gateway',
-    'deep_analysis', 'desktop', 'dot_relay', 'event_detection',
-    'mcp_connectors', 'plugins', 'server', 'server_detection', 'tests', 'tools',
+    'agent_core', 'ai_assistant', 'data_gateway', 'deep_analysis', 'desktop', 'dot_relay',
+    'mcp_connectors', 'plugins', 'server', 'tests', 'tools',
 )
 
 

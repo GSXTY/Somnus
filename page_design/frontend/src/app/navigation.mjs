@@ -21,7 +21,6 @@ export const navigation = [
   {
     key: 'analysis', label: '分析',
     items: [
-      { key: 'analysis', label: '波形分析', icon: 'experiment', hint: 'CSV 波形与事件复核' },
       { key: 'deep-analysis', label: '深度分析', icon: 'chart', hint: '独立模型分析表格、生成图表与报告' },
       { key: 'sql', label: '数据查询', icon: 'database', hint: '自然语言生成只读 SQL 并执行' },
     ],
@@ -37,7 +36,7 @@ export const navigation = [
       { key: 'skills', label: 'Skills', icon: 'plugin', hint: '导入和管理会话技能' },
       { key: 'mcp', label: 'MCP', icon: 'mcp', hint: '管理 MCP 服务器与工具' },
       { key: 'plugin-config', label: '插件', icon: 'plugin', hint: '导入和管理插件' },
-      { key: 'plugins', label: '工具区', icon: 'plugin', hint: '波形分析、深度分析和数据查询' },
+      { key: 'plugins', label: '工具区', icon: 'plugin', hint: '深度分析和数据查询' },
       { key: 'alerts', label: '告警中心', icon: 'bell', hint: '工程告警与提示' },
       { key: 'settings', label: '设置', icon: 'setting', hint: '通用、会话、数据连接和快捷键' },
     ],
@@ -69,7 +68,7 @@ export function activeRailView(view) {
 }
 
 /** Quick access shown in the floating dock, in order. */
-export const dockKeys = ['assistant', 'analysis', 'deep-analysis', 'sql'];
+export const dockKeys = ['assistant', 'deep-analysis', 'sql'];
 
 /** Labels for routed pages that no longer own a sidebar entry. */
 const detachedLabels = { config: '配置中心' };

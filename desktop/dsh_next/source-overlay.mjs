@@ -1,14 +1,102 @@
 import { createHash } from 'node:crypto';
-import { cp, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
-import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replaceExact } from './overlay.mjs';
+import { patchDetectionCsvUploadPreload } from './client/detection-csv-upload.mjs';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
 const sourceMarker = 'somnus-source-overlay.json';
 const entry = 'somnus-source/main.mjs';
-const helperFiles = ['standalone-main.mjs', 'product-profile.mjs', 'acp-host.mjs'];
+const helperFiles = ['standalone-main.mjs', 'product-profile.mjs', 'acp-host.mjs', 'desktop-login.mjs', 'task-notifications.mjs', 'internal-beta-updater.mjs', 'beta-update-controller.mjs'];
+
+const { RETIRED_BUNDLES } = createRequire(import.meta.url)('../../electron/bundled-plugins.cjs');
+const retiredDirectoryNames = new Set(RETIRED_BUNDLES.values());
+
+async function directoryEntries(directory) {
+  try {
+    const info = await lstat(directory);
+    if (info.isSymbolicLink()) throw new Error('Expected a physical bundle directory: ' + directory);
+    return await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+async function isRetiredBundle(directory, entry) {
+  const legacyName = retiredDirectoryNames.has(entry.name);
+  if (entry.isSymbolicLink()) return legacyName;
+  if (!entry.isDirectory()) return false;
+  try {
+    const manifest = JSON.parse(await readFile(join(directory, entry.name, 'package.json'), 'utf8'));
+    return typeof manifest?.name === 'string' ? RETIRED_BUNDLES.has(manifest.name) : legacyName;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error instanceof SyntaxError) return legacyName;
+    throw error;
+  }
+}
+
+export async function retiredBundlePaths(directory) {
+  const retired = [];
+  for (const entry of await directoryEntries(directory)) {
+    if (await isRetiredBundle(directory, entry)) retired.push(join(directory, entry.name));
+  }
+  return retired;
+}
+
+export async function pluginBundlePlan(owner, destination) {
+  const plugins = join(owner, 'plugins-ui');
+  const tools = join(plugins, 'tools');
+  const candidates = [join(plugins, 'somnus-home'), join(plugins, 'somnus-feedback'), join(plugins, 'somnus-documents')];
+  for (const entry of (await directoryEntries(tools)).sort((left, right) => left.name.localeCompare(right.name))) {
+    if (entry.isDirectory() && !await isRetiredBundle(tools, entry)) candidates.push(join(tools, entry.name));
+  }
+  const sources = [];
+  for (const source of candidates) {
+    if (!(await stat(join(source, 'package.json')).then(info => info.isFile(), () => false))) continue;
+    if (!(await stat(join(source, 'dist/client.js')).then(info => info.isFile(), () => false))) {
+      throw new Error('Build the Somnus plugin first; missing dist/client.js: ' + source);
+    }
+    sources.push(source);
+  }
+  return { sources, retired: await retiredBundlePaths(destination) };
+}
+
+export async function copyPluginSources(plan, destination, backupParent) {
+  if (plan.retired.length) {
+    // Both paths are on the build volume. Renaming a junction preserves its target.
+    const backup = await mkdtemp(join(backupParent, 'retired-somnus-bundles-'));
+    for (const directory of plan.retired) await rename(directory, join(backup, basename(directory)));
+  }
+  await mkdir(destination, { recursive: true });
+  for (const source of plan.sources) {
+    const target = join(destination, basename(source));
+    const info = await lstat(target).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (info?.isSymbolicLink()) throw new Error('Cannot replace a linked bundle directory: ' + target);
+    if (info) await rm(target, { recursive: true });
+    if (['somnus-feedback', 'somnus-documents'].includes(basename(source))) {
+      // Ship the declared runtime only; local config, sources and dependencies
+      // beside the plugin must never become installer resources.
+      const runtimeFiles = new Set(['package.json', 'index.js', 'cordis.patch.yml', 'icon.svg']);
+      await cp(source, target, { recursive: true, filter: async file => {
+        const path = relative(source, file);
+        if (!path) return true;
+        const parts = path.split(sep);
+        const included = parts.length === 1 && (runtimeFiles.has(parts[0]) || parts[0] === 'dist') || parts.length === 2 && parts[0] === 'dist' && (parts[1] === 'client.js' || basename(source) === 'somnus-documents' && parts[1] === 'THIRD_PARTY_NOTICES.txt');
+        if (!included) return false;
+        const info = await lstat(file);
+        if (info.isSymbolicLink()) throw new Error('Plugin runtime assets must not be linked: ' + path);
+        return true;
+      } });
+    } else {
+      await cp(source, target, { recursive: true });
+    }
+  }
+}
 
 function inside(base, target) {
   const path = relative(base, target);
@@ -107,6 +195,8 @@ export async function prepareSomnusSourceOverlay(workspaceRoot, { somnusRoot = p
   const desktop = join(workspace, 'apps/desktop');
   const configFile = join(desktop, 'tsdown.config.ts');
   const configuration = await readFile(configFile, 'utf8');
+  const preloadFile = join(desktop, 'src/preload-app.ts');
+  const preload = await readFile(preloadFile, 'utf8');
   const sourceDirectory = join(desktop, 'somnus-source');
   const exists = await lstat(sourceDirectory).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
   if (exists) {
@@ -125,13 +215,17 @@ export async function prepareSomnusSourceOverlay(workspaceRoot, { somnusRoot = p
         throw new Error('Generated Somnus source was edited; preserve those changes before rebuilding: ' + file);
       }
     }
+    if (previous.files['src/preload-app.ts'] &&
+        previous.files['src/preload-app.ts'] !== createHash('sha256').update(preload).digest('hex')) {
+      throw new Error('Generated Somnus preload source was edited; preserve those changes before rebuilding.');
+    }
   }
   const sourceEntryConfiguration = "entry: { main: 'somnus-source/main.mjs' },";
   const nextConfiguration = exists && configuration.includes(sourceEntryConfiguration)
     ? replaceExact(configuration, sourceEntryConfiguration, sourceEntryConfiguration, configFile)
     : replaceExact(configuration, "entry: ['lib/types/main.js'],", sourceEntryConfiguration, configFile);
   await mkdir(sourceDirectory, { recursive: true });
-  const files = new Map([[entry, somnusSourceEntry()]]);
+  const files = new Map([[entry, somnusSourceEntry()], ['src/preload-app.ts', patchDetectionCsvUploadPreload(preload)]]);
   for (const file of helperFiles) {
     let text = await readFile(join(owner, 'desktop/dsh_next/host', file), 'utf8');
     if (file === 'standalone-main.mjs') text = resourceAwareHost(text, file);
@@ -218,28 +312,18 @@ export async function applySomnusBuiltOverlay(unpackedAppDir, { sourceRoot, somn
   if (!(await stat(executable)).isFile()) throw new Error('The source Next executable is missing.');
   await brandSomnusExecutable(executable, join(output, 'Somnus.exe'));
   await mkdir(join(resources, 'shared-documents'), { recursive: true });
-  // A source-built application carries the same installer plugins as a staged
-  // release: the home bundle plus every business tool bundle.
-  await mkdir(join(resources, 'bundles'), { recursive: true });
-  const pluginSources = [join(owner, 'plugins-ui/somnus-home')];
-  const toolDirectories = await readdir(join(owner, 'plugins-ui/tools'), { withFileTypes: true })
-    .catch(() => []);
-  for (const entry of toolDirectories.filter(item => item.isDirectory()).sort((left, right) => left.name.localeCompare(right.name))) {
-    pluginSources.push(join(owner, 'plugins-ui/tools', entry.name));
-  }
-  for (const source of pluginSources) {
-    if (!(await stat(join(source, 'package.json')).then(info => info.isFile(), () => false))) continue;
-    const name = source.split(/[\\/]/).filter(Boolean).pop();
-    if (!(await stat(join(source, 'dist/client.js')).then(info => info.isFile(), () => false))) {
-      throw new Error(`The source plugin is incomplete (need dist/client.js): ${source}`);
-    }
-    const target = join(resources, 'bundles', name);
-    await rm(target, { recursive: true, force: true });
-    await cp(source, target, { recursive: true });
-  }
+  const destination = join(resources, 'bundles');
+  const plan = await pluginBundlePlan(owner, destination);
+  await copyPluginSources(plan, destination, dirname(output));
   await writeFile(join(resources, 'somnus-source-build.json'), JSON.stringify(sourceBuild, null, 2) + '\n');
   const backend = join(resources, 'backend', process.platform === 'win32' ? 'SomnusBackend.exe' : 'SomnusBackend');
   const applicationReady = await stat(backend).then(info => info.isFile(), error => { if (error.code === 'ENOENT') return false; throw error; });
   return { archive, sourceBuild, changes: changes.size, terminalDependencies, applicationReady,
     ...applicationReady ? {} : { missingResources: ['source-built Python backend'] } };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [action, destination, ...extra] = process.argv.slice(2);
+  if (action !== '--bundle-plan' || !destination || extra.length) throw new Error('Expected --bundle-plan <bundles directory>');
+  console.log(JSON.stringify(await pluginBundlePlan(project, resolve(destination))));
 }

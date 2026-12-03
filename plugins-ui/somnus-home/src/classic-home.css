@@ -1,0 +1,335 @@
+/*
+ * 经典 Dashboard 布局（源自 docs/design/home-dashboard-classic-v2.html 的卡片/网格结构），
+ * 但配色已统一为 Somnus 品牌语言（见 somnus-workbench.css / somnus-sidebar.css）。
+ * 作用域严格限定在 .somnus-native-home 之下，避免污染宿主 DSH / Somnus 样式。
+ * 数据来源全部是 useWorkbench 的真实 Dashboard；这里只描述外观，不含任何示意数值。
+ */
+.somnus-native-home {
+  /* design tokens —— 与 Somnus 品牌配色统一（见 somnus-workbench.css / somnus-sidebar.css），
+   * 前缀 ch- 避免宿主变量冲突；仅布局沿用经典 dashboard 原型。 */
+  --ch-bg: #F2F8F4;
+  --ch-surface: #ffffff;
+  --ch-surface-2: #F6FBF8;
+  --ch-surface-3: #EEF6F1;
+  --ch-border: #DFEDE5;
+  --ch-border-strong: #C4DACC;
+  --ch-text: #173A2E;
+  --ch-text-soft: #4F6A61;
+  --ch-muted: #6E8578;
+  --ch-faint: #8FA89A;
+  --ch-teal: #2F7D6B;
+  --ch-teal-deep: #1F5D4E;
+  --ch-teal-soft: #ddefe4;
+  --ch-teal-wash: rgba(47, 125, 107, .09);
+  --ch-indigo: #6366f1;
+  --ch-blue: #3b82f6;
+  --ch-amber: #d97706;
+  --ch-green: #15803d;
+  --ch-red: #dc2626;
+  --ch-green-bg: #dcfce7;
+  --ch-red-bg: #fee2e2;
+  --ch-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .03);
+  --ch-radius: 10px;
+  --ch-font: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px;
+  padding-inline-start: max(24px, var(--dsh-frame-leading-clearance, 0px));
+  background: var(--ch-bg);
+  color: var(--ch-text);
+  font: 13px/1.55 var(--ch-font);
+  -webkit-font-smoothing: antialiased;
+}
+.somnus-native-home *,
+.somnus-native-home *::before,
+.somnus-native-home *::after { box-sizing: border-box; }
+
+/* 宿主处于暗色主题时，用变量整体切换为原型暗色调。
+ * LegacyWorkbench 把宿主 body 的 data-ds-dark-theme 状态映射为 data-ch-dark。 */
+.somnus-native-home[data-ch-dark="true"],
+.somnus-native-home[data-ds-dark-theme] {
+  --ch-bg: #141D18;
+  --ch-surface: #1A251F;
+  --ch-surface-2: #1E2B24;
+  --ch-surface-3: #24342B;
+  --ch-border: #2C3A33;
+  --ch-border-strong: #45594E;
+  --ch-text: #E8EFEA;
+  --ch-text-soft: #A8B9AE;
+  --ch-muted: #8FA89A;
+  --ch-faint: #6E8578;
+  --ch-teal: #86CDBD;
+  --ch-teal-deep: #A1DECF;
+  --ch-teal-soft: #24342B;
+  --ch-teal-wash: rgba(134, 205, 189, .12);
+  --ch-indigo: #818cf8;
+  --ch-blue: #60a5fa;
+  --ch-amber: #fbbf24;
+  --ch-green: #4ade80;
+  --ch-red: #f87171;
+  --ch-green-bg: rgba(34, 197, 94, .15);
+  --ch-red-bg: rgba(239, 68, 68, .15);
+  --ch-shadow: 0 1px 2px rgba(0, 0, 0, .28);
+}
+
+/* ---------- 页头 + 工具栏 ---------------------------------------------- */
+.somnus-native-home .ch-page-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px 28px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.somnus-native-home .ch-page-head h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -.2px;
+}
+.somnus-native-home .ch-title-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.somnus-native-home .ch-source-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.somnus-native-home .ch-statistics { margin-top: 6px; color: var(--ch-muted); font-size: 12px; }
+.somnus-native-home .ch-statistics > summary, .somnus-native-home .ch-footnote > summary { cursor: pointer; width: fit-content; }
+.somnus-native-home .ch-page-head .ch-sub {
+  margin: 6px 0 0;
+  color: var(--ch-muted);
+  font-size: 12px;
+  display: block;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.somnus-native-home .ch-page-head .ch-sub .ch-sep {
+  display: inline-block;
+  margin: 0 10px;
+  vertical-align: middle;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--ch-faint);
+}
+.somnus-native-home .ch-toolbar { display: flex; width: 100%; min-width: 0; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.somnus-native-home .ch-field { display: flex; flex-direction: column; gap: 5px; }
+.somnus-native-home .ch-field > label { font-size: 10.5px; color: var(--ch-faint); letter-spacing: .05em; }
+.somnus-native-home .ch-control {
+  height: 34px;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: 7px;
+  background: var(--ch-surface);
+  padding: 0 10px;
+  font-size: 12.5px;
+  color: var(--ch-text-soft);
+  outline: none;
+}
+.somnus-native-home .ch-control:hover { border-color: var(--ch-teal); }
+.somnus-native-home .ch-control:focus { border-color: var(--ch-teal); box-shadow: 0 0 0 3px var(--ch-teal-wash); }
+.somnus-native-home .ch-date-group { display: flex; align-items: center; gap: 6px; }
+.somnus-native-home .ch-date-group .ch-control { width: 132px; font-variant-numeric: tabular-nums; }
+.somnus-native-home .ch-date-group .ch-dash { color: var(--ch-faint); }
+.somnus-native-home select.ch-control { width: 180px; min-width: 148px; padding-right: 26px; max-width: 100%; }
+.somnus-native-home .ch-btn {
+  width: 100px;
+  flex-shrink: 0;
+  justify-content: center;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: 7px;
+  background: var(--ch-surface);
+  padding: 0 13px;
+  font-size: 12.5px;
+  color: var(--ch-text-soft);
+  min-height: 0;
+}
+.somnus-native-home .ch-btn:hover { background: var(--ch-surface-3); border-color: var(--ch-teal); color: var(--ch-teal); }
+.somnus-native-home .ch-btn:disabled { opacity: .55; cursor: default; }
+.somnus-native-home .ch-btn svg { width: 14px; height: 14px; }
+.somnus-native-home .ch-update-pill {
+  min-width: 8em;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--ch-muted);
+  white-space: nowrap;
+}
+.somnus-native-home .ch-update-pill .ch-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ch-teal); }
+.somnus-native-home .ch-update-pill[data-state="loading"] .ch-dot { background: var(--ch-amber); }
+.somnus-native-home .ch-update-pill[data-state="error"] .ch-dot { background: var(--ch-red); }
+.somnus-native-home .ch-update-pill[data-state="empty"] .ch-dot { background: var(--ch-faint); }
+
+.somnus-native-home .ch-notice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--ch-border);
+  border-left: 3px solid var(--ch-amber);
+  border-radius: var(--ch-radius);
+  background: var(--ch-surface);
+  color: var(--ch-muted);
+  font-size: 12.5px;
+  box-shadow: var(--ch-shadow);
+}
+.somnus-native-home .ch-notice svg { width: 16px; height: 16px; color: var(--ch-amber); flex: none; }
+.somnus-native-home .ch-notice b { color: var(--ch-text-soft); font-weight: 600; }
+
+/* ---------- 卡片与 KPI -------------------------------------------------- */
+.somnus-native-home .ch-card {
+  background: var(--ch-surface);
+  border: 1px solid var(--ch-border);
+  border-radius: var(--ch-radius);
+  box-shadow: var(--ch-shadow);
+}
+.somnus-native-home .ch-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.somnus-native-home .ch-kpi { padding: 16px 18px 12px; min-width: 0; overflow: hidden; }
+.somnus-native-home .ch-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.somnus-native-home .ch-kpi-title { color: var(--ch-muted); font-size: 12px; font-weight: 500; }
+.somnus-native-home .ch-kpi-icon {
+  width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--ch-teal-wash); color: var(--ch-teal); flex: none;
+}
+.somnus-native-home .ch-kpi-icon svg { width: 15px; height: 15px; }
+.somnus-native-home .ch-kpi.k2 .ch-kpi-icon { background: rgba(99, 102, 241, .10); color: var(--ch-indigo); }
+.somnus-native-home .ch-kpi.k3 .ch-kpi-icon { background: rgba(59, 130, 246, .10); color: var(--ch-blue); }
+.somnus-native-home .ch-kpi.k4 .ch-kpi-icon { background: rgba(217, 119, 6, .10); color: var(--ch-amber); }
+.somnus-native-home .ch-kpi-value {
+  margin-top: 12px; font-size: 27px; font-weight: 650; letter-spacing: -.5px;
+  line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.somnus-native-home .ch-kpi-value small { font-size: 12px; font-weight: 500; color: var(--ch-muted); margin-left: 5px; letter-spacing: 0; }
+.somnus-native-home .ch-kpi-value.ch-empty { color: var(--ch-faint); font-size: 24px; letter-spacing: 0; }
+.somnus-native-home .ch-kpi-foot { display: flex; align-items: center; gap: 8px; margin-top: 7px; min-height: 20px; flex-wrap: wrap; }
+.somnus-native-home .ch-delta {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px;
+  border-radius: 5px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.somnus-native-home .ch-delta[data-direction="up"] { color: var(--ch-green); background: var(--ch-green-bg); }
+.somnus-native-home .ch-delta[data-direction="down"] { color: var(--ch-red); background: var(--ch-red-bg); }
+.somnus-native-home .ch-delta[data-direction="flat"],
+.somnus-native-home .ch-delta[data-direction="unknown"] { color: var(--ch-muted); background: var(--ch-surface-3); }
+.somnus-native-home .ch-kpi-sub { color: var(--ch-faint); font-size: 11px; }
+
+/* sparkline：沿用原型细线 + 淡面积；空态是一条虚线基线，绝无假数据点。 */
+.somnus-native-home .ch-spark { display: block; width: 100%; height: 36px; margin-top: 10px; overflow: visible; }
+.somnus-native-home .ch-spark .ch-line { fill: none; stroke: var(--ch-teal); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.somnus-native-home .ch-spark .ch-area { fill: var(--ch-teal-wash); stroke: none; }
+.somnus-native-home .ch-spark .ch-bar { fill: var(--ch-blue); opacity: .5; }
+.somnus-native-home .ch-kpi.k2 .ch-line { stroke: var(--ch-indigo); }
+.somnus-native-home .ch-kpi.k2 .ch-area { fill: rgba(99, 102, 241, .12); }
+.somnus-native-home .ch-kpi.k4 .ch-line { stroke: var(--ch-amber); }
+.somnus-native-home .ch-kpi.k4 .ch-area { fill: none; }
+.somnus-native-home .ch-spark .ch-empty { stroke: var(--ch-border-strong); stroke-width: 1.4; stroke-dasharray: 4 5; vector-effect: non-scaling-stroke; }
+.somnus-native-home .ch-spark .ch-empty-label { fill: var(--ch-faint); font-size: 11px; font-family: var(--ch-font); }
+
+/* ---------- 趋势区 ------------------------------------------------------ */
+.somnus-native-home .ch-section-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap; margin: 22px 2px 10px;
+}
+.somnus-native-home .ch-section-head h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ch-text-soft); }
+.somnus-native-home .ch-hint { font-size: 11px; color: var(--ch-faint); font-variant-numeric: tabular-nums; }
+.somnus-native-home .ch-segments {
+  display: inline-flex; padding: 3px; gap: 2px;
+  border: 1px solid var(--ch-border); border-radius: 8px; background: var(--ch-surface-2);
+}
+.somnus-native-home .ch-segments button {
+  border: 0; background: transparent; color: var(--ch-muted); font-size: 11.5px;
+  padding: 5px 11px; border-radius: 6px; min-height: 0;
+}
+.somnus-native-home .ch-segments button:hover:not(:disabled) { color: var(--ch-text); }
+.somnus-native-home .ch-segments button[aria-pressed="true"] {
+  background: var(--ch-surface); color: var(--ch-teal); font-weight: 600; box-shadow: var(--ch-shadow);
+}
+.somnus-native-home .ch-segments button:disabled { opacity: .42; cursor: not-allowed; }
+.somnus-native-home .ch-charts-grid {
+  display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
+  gap: 16px; align-items: stretch;
+}
+.somnus-native-home .ch-chart-card { padding: 16px 18px 14px; min-width: 0; display: flex; flex-direction: column; }
+.somnus-native-home .ch-chart-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap; margin-bottom: 8px;
+}
+.somnus-native-home .ch-chart-head h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.somnus-native-home .ch-chart-head .ch-cap { margin: 3px 0 0; color: var(--ch-faint); font-size: 11px; }
+.somnus-native-home .ch-chart { width: 100%; min-height: 238px; }
+.somnus-native-home .ch-plot-empty {
+  display: grid; place-items: center; min-height: 238px;
+  border: 1px dashed var(--ch-border-strong); border-radius: 8px;
+  color: var(--ch-faint); font-size: 12px; text-align: center; padding: 20px; line-height: 1.8;
+}
+.somnus-native-home .ch-plot-empty .ch-mini { display: block; font-size: 11px; opacity: .8; }
+
+/* ---------- 型号列表 + 汇总表 ------------------------------------------ */
+.somnus-native-home .ch-model-list { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 280px; }
+.somnus-native-home .ch-model-row {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px;
+  border: 1px solid transparent; border-radius: 6px; background: transparent;
+  font-size: 11.5px; color: var(--ch-text-soft); text-align: left; min-height: 0;
+}
+.somnus-native-home .ch-model-row.ch-on { background: var(--ch-teal-wash); }
+.somnus-native-home .ch-model-row i { width: 8px; height: 8px; border-radius: 2px; background: var(--ch-teal); flex: none; }
+.somnus-native-home .ch-model-row .ch-name { flex: 1; }
+.somnus-native-home .ch-model-row .ch-num { color: var(--ch-muted); font-variant-numeric: tabular-nums; }
+.somnus-native-home .ch-model-note { margin: 10px 2px 0; color: var(--ch-faint); font-size: 11px; }
+.somnus-native-home .ch-table-card { margin-top: 16px; overflow: hidden; }
+.somnus-native-home .ch-table-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 14px 18px; border-bottom: 1px solid var(--ch-border);
+}
+.somnus-native-home .ch-table-head h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.somnus-native-home .ch-table-head .ch-cap { color: var(--ch-faint); font-size: 11px; }
+.somnus-native-home .ch-table-scroll { overflow-x: auto; }
+.somnus-native-home table.ch-table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 660px; }
+.somnus-native-home .ch-table thead th {
+  text-align: right; padding: 10px 18px; color: var(--ch-muted); font-weight: 500; font-size: 11px;
+  background: var(--ch-surface-2); border-bottom: 1px solid var(--ch-border); white-space: nowrap;
+}
+.somnus-native-home .ch-table thead th:first-child { text-align: left; }
+.somnus-native-home .ch-table tbody td {
+  padding: 11px 18px; text-align: right; border-bottom: 1px solid var(--ch-border);
+  font-variant-numeric: tabular-nums; color: var(--ch-text-soft);
+}
+.somnus-native-home .ch-table tbody td:first-child { text-align: left; font-weight: 600; color: var(--ch-text); }
+.somnus-native-home .ch-table-empty {
+  padding: 32px 18px; text-align: center; color: var(--ch-faint); font-size: 12px;
+}
+
+/* ---------- 口径脚注 ---------------------------------------------------- */
+.somnus-native-home .ch-footnote {
+  margin-top: 18px; padding: 14px 2px 0; border-top: 1px solid var(--ch-border);
+  color: var(--ch-faint); font-size: 11px; line-height: 1.8;
+}
+.somnus-native-home .ch-footnote b { color: var(--ch-muted); font-weight: 600; }
+.somnus-native-home .ch-footnote .ch-row { display: flex; gap: 8px 28px; flex-wrap: wrap; }
+
+/* ---------- 响应式 ------------------------------------------------------ */
+@media (max-width: 1180px) {
+  .somnus-native-home .ch-charts-grid { grid-template-columns: minmax(0, 1fr); }
+  .somnus-native-home .ch-model-list { min-height: 240px; }
+}
+@media (max-width: 1000px) {
+  .somnus-native-home .ch-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .somnus-native-home .ch-kpi-grid { grid-template-columns: minmax(0, 1fr); }
+  .somnus-native-home .ch-toolbar { width: 100%; }
+  .somnus-native-home .ch-field, .somnus-native-home .ch-control,
+  .somnus-native-home select.ch-control, .somnus-native-home .ch-date-group,
+  .somnus-native-home .ch-date-group .ch-control { flex: 1; width: 100%; min-width: 0; }
+  .somnus-native-home .ch-date-group { flex: 1 1 100%; }
+  .somnus-native-home .ch-page-head h1 { font-size: 20px; }
+}

@@ -3,7 +3,19 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { backendCommand, startBackend } = require('./backend.cjs');
+
+const { backendCommand, startBackend, resolveBackendPort } = require('./backend.cjs');
+
+test('backend port accepts a valid isolated port and falls back to 8765 otherwise', () => {
+  assert.equal(resolveBackendPort('8766'), 8766);
+  assert.equal(resolveBackendPort('50001'), 50001);
+  assert.equal(resolveBackendPort(undefined), 8765);
+  assert.equal(resolveBackendPort(''), 8765);
+  assert.equal(resolveBackendPort('80'), 8765);       // below the safe floor
+  assert.equal(resolveBackendPort('99999'), 8765);    // out of range
+  assert.equal(resolveBackendPort('abc'), 8765);
+  assert.equal(resolveBackendPort('8765.5'), 8765);
+});
 
 const fixture = `
 const fs = require('node:fs');

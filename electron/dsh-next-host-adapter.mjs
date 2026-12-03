@@ -21,7 +21,7 @@ function mcpName(value) {
 export function protectDataPatches(rows) {
   return rows.flatMap(row => {
     if (!row || typeof row !== 'object') return [row];
-    if (DATA_ENTRY_IDS.has(mcpName(row.id)) ||
+    if (mcpName(row.id) === 'somnus-respiratory-detection' || DATA_ENTRY_IDS.has(mcpName(row.id)) ||
         ((row.name === MCP_CONNECTOR || row.name === undefined) &&
           DATA_VARIABLES.has(mcpName(row.config?.serverName)))) return [];
     const copy = { ...row };
@@ -132,9 +132,20 @@ export async function prepareSomnusHost({ origin, token, legacyProfileDir, impor
         '          Authorization: !!js ' + JSON.stringify("'Bearer ' + process.env." + key),
       ]);
     }
+    const detectionRows = [];
+    if (lease.detection !== undefined) {
+      if (lease.detection?.version !== 1 || !TOKEN.test(lease.detection.token ?? '') || credentials.has(lease.detection.token)) {
+        throw new Error('Somnus returned an invalid detection capability');
+      }
+      env.DSH_SOMNUS_DETECTION_ENDPOINT = endpoint + '/detection';
+      env.DSH_SOMNUS_DETECTION_TOKEN = lease.detection.token;
+      detectionRows.push({ insert: [{ id: 'somnus-respiratory-detection',
+        name: new URL('./somnus-detection-tools.mjs', import.meta.url).href }] });
+    }
     const rows = [{ id: 'subagent', config: lease.subagents },
       { id: 'llm-deepseek', disabled: true }, { id: 'llm-deepseek-account', disabled: true },
       { insert: [{ id: 'somnus-provider-policy', name: new URL('./somnus-provider-policy.mjs', import.meta.url).href }] }];
+    rows.push(...detectionRows);
     if (importModelsFile) rows.push({ insert: [{ id: 'somnus-native-migration',
       name: new URL('./somnus-native-migration.mjs', import.meta.url).href }] });
     if (process.env.SOMNUS_ACP_URL && process.env.SOMNUS_ACP_TOKEN) {

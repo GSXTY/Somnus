@@ -1,7 +1,10 @@
 """Desktop-side relay for the configured HTTPS data gateway."""
 from dataclasses import dataclass, field
+import base64
 import http.client
 import json
+import math
+from datetime import date,datetime
 import os
 from pathlib import Path
 import ssl
@@ -21,6 +24,7 @@ from data_gateway.routes import (
     DEEP_SAMPLE, DEEP_TASK_PATH, DEEP_UPLOAD_BYTES, DEEP_UPLOAD_TYPES,
     HEALTH_PATH, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, PRESENCE_PATH, TOKEN, deep_method_allowed, method_for,
 )
+from server.business_connection import SESSION, NoRedirect, certificate, endpoint
 
 
 FILENAME_DISPOSITION = re.compile(
@@ -234,3 +238,386 @@ class RemoteData:
     def error(message, status, *, deep=False):
         error = {'code': 'remote_deep_request_failed', 'message': message} if deep else message
         return JSONResponse({'error': error}, status_code=status, headers={'Cache-Control': 'no-store'})
+
+
+SQL_METHODS={'/api/sql/schema':'GET','/api/sql/query':'POST','/api/sql/ask':'POST','/api/sql/propose':'POST'}
+SQL_ERRORS={
+    'dashboard_disabled':'服务器尚未向当前账号开放运营概览，请联系管理员升级或启用。',
+    'dashboard_unavailable':'服务器暂时无法生成真实运营概览，请稍后重试。',
+    'session_expired':'登录已失效，请重新登录。','desktop_login_required':'请先登录 Somnus。',
+    'routing_disabled':'本机已停用服务器查询。','sql_not_available':'服务器尚未向当前账号开放只读查询。',
+    'sql_forbidden':'当前账号无权执行服务器查询。','settings_changed':'账号或查询设置已改变，请重试。',
+    'invalid_request':'查询内容不符合要求。','request_too_large':'查询内容过长。',
+    'tls_error':'服务器证书验证失败，请检查连接设置。','timeout':'服务器查询超时，请稍后重试。',
+    'connection_failed':'暂时无法连接查询服务器，请稍后重试。',
+    'invalid_response':'服务器返回的查询结果不符合要求。',
+    'sql_failed':'服务器未能完成只读查询，请检查 SQL 或稍后重试。',
+    'secure_storage_unavailable':'无法读取本机加密登录凭证，请重新登录。',
+}
+
+
+class AccountSqlError(ValueError):
+    def __init__(self,code,status=400):
+        self.code,self.status=code,status
+        super().__init__(SQL_ERRORS[code])
+
+
+def _sql_projection(path,value):
+    """Only SQL results/schema, never upstream connection settings or credentials."""
+    if not isinstance(value,dict) or 'error' in value:raise AccountSqlError('invalid_response',502)
+    if path=='/api/sql/schema':
+        tables=value.get('tables')
+        if not isinstance(tables,list) or len(tables)>200:raise AccountSqlError('invalid_response',502)
+        clean=[]
+        for table in tables:
+            if not isinstance(table,dict) or not isinstance(table.get('table'),str) or len(table['table'])>128:
+                raise AccountSqlError('invalid_response',502)
+            columns=table.get('columns')
+            if not isinstance(columns,list) or len(columns)>4096:raise AccountSqlError('invalid_response',502)
+            names=[]
+            for column in columns:
+                if (not isinstance(column,dict) or not isinstance(column.get('name'),str) or len(column['name'])>128
+                        or not isinstance(column.get('type'),str) or len(column['type'])>2048):
+                    raise AccountSqlError('invalid_response',502)
+                names.append({'name':column['name'],'type':column['type']})
+            clean.append({'table':table['table'],'columns':names})
+        maximum=value.get('max_rows')
+        if type(maximum) is not int or not 1<=maximum<=100000:raise AccountSqlError('invalid_response',502)
+        return dict(database='服务器只读数据库',driver=value.get('driver') if value.get('driver') in ('mysql','sqlite') else 'remote',
+                    max_rows=maximum,tables=clean)
+    statement=value.get('sql')
+    if not isinstance(statement,str) or len(statement)>65536:raise AccountSqlError('invalid_response',502)
+    if path=='/api/sql/propose':return {'sql':statement}
+    columns,rows=value.get('columns'),value.get('rows')
+    if (not isinstance(columns,list) or not all(isinstance(name,str) and len(name)<=128 for name in columns)
+            or len(columns)>4096 or not isinstance(rows,list) or len(rows)>100000
+            or any(not isinstance(row,list) or len(row)!=len(columns) for row in rows)
+            or type(value.get('truncated')) is not bool or type(value.get('elapsed_ms')) is not int):
+        raise AccountSqlError('invalid_response',502)
+    for row in rows:
+        if any(cell is not None and type(cell) not in (str,int,float,bool) for cell in row):
+            raise AccountSqlError('invalid_response',502)
+    result=dict(sql=statement,columns=columns,rows=rows,truncated=value['truncated'],elapsed_ms=value['elapsed_ms'])
+    if path=='/api/sql/ask':
+        if not isinstance(value.get('question'),str) or len(value['question'])>2000:raise AccountSqlError('invalid_response',502)
+        result.update(question=value['question'],database='服务器只读数据库',
+                      tables=[name for name in value.get('tables',[]) if isinstance(name,str)][:200],cached=value.get('cached') is True)
+    return result
+
+
+class AccountSqlRemoteData:
+    """SQL-only, dynamically bound to the currently verified personal account."""
+    mode='remote'
+
+    def __init__(self,connection,gate):
+        self.connection,self.gate=connection,gate
+        self._health_lock=Lock();self._health={}
+
+    def _snapshot(self):
+        connection,gate=self.connection,self.gate
+        with connection.lock:
+            value=connection._read()
+            if not connection.routing_enabled(value):raise AccountSqlError('routing_disabled',403)
+            if value.get('auth_mode')!='account' or not connection._account_status(value)['authenticated']:
+                raise AccountSqlError('session_expired',401)
+            if not gate.status()['authenticated']:raise AccountSqlError('desktop_login_required',401)
+            with gate.lock:generation=gate.generation
+            try:
+                token=connection.protect(base64.b64decode(value['account_session']['token_encrypted'],validate=True),decrypt=True).decode('ascii')
+                if not SESSION.fullmatch(token):raise ValueError
+            except Exception:raise AccountSqlError('secure_storage_unavailable',401) from None
+            return value,token,connection.account_identity(value),connection.routing_revision,generation
+
+    def _check(self,snapshot):
+        _,_,identity,routing_revision,generation=snapshot
+        with self.connection.lock:
+            if (self.connection.account_identity(self.connection._read())!=identity
+                    or self.connection.routing_revision!=routing_revision or not self.connection.routing_enabled()):
+                raise AccountSqlError('settings_changed',409)
+            if not self.gate.status()['authenticated']:raise AccountSqlError('desktop_login_required',401)
+            with self.gate.lock:
+                if self.gate.generation!=generation:raise AccountSqlError('settings_changed',409)
+
+    def _invalidate_bound(self,error,snapshot):
+        value,_,identity,_,generation=snapshot
+        with self.connection.lock:
+            if self.connection.account_identity(self.connection._read())!=identity:
+                raise AccountSqlError('settings_changed',409)
+            if error.code=='session_expired':
+                current=self.connection._read();current.pop('account_session',None);self.connection._write(current)
+            if error.code in ('session_expired','tls_error'):
+                with self.gate.lock:
+                    if self.gate.generation==generation:self.gate.invalidate(error.code)
+
+    def _failure(self,error,snapshot):
+        self._invalidate_bound(error,snapshot)
+        self.connection.record_data_probe(snapshot[0],sql_enabled=False if error.code=='sql_forbidden' else None,code=error.code)
+
+    @staticmethod
+    def _fields(path,method,fields):
+        if SQL_METHODS.get(path)!=method:raise AccountSqlError('invalid_request')
+        if method=='GET':
+            if fields is not None:raise AccountSqlError('invalid_request')
+            return None
+        key='sql' if path=='/api/sql/query' else 'question'
+        if (not isinstance(fields,dict) or set(fields)!={key} or not isinstance(fields[key],str)
+                or not fields[key].strip() or len(fields[key])>(20000 if key=='sql' else 2000) or '\0' in fields[key]):
+            raise AccountSqlError('invalid_request')
+        try:data=json.dumps(fields,ensure_ascii=False,allow_nan=False).encode('utf-8')
+        except (ValueError,UnicodeError):raise AccountSqlError('invalid_request') from None
+        if len(data)>MAX_REQUEST_BYTES:raise AccountSqlError('request_too_large',413)
+        return data
+
+    def _request(self,path,method,*,fields=None,snapshot=None):
+        data=self._fields(path,method,fields)
+        snapshot=snapshot or self._snapshot()
+        self._check(snapshot)
+        value,token,_,_,_=snapshot
+        try:
+            context=ssl.create_default_context()
+            if value.get('certificate_pem'):
+                certificate(value['certificate_pem']);context.load_verify_locations(cadata=value['certificate_pem'])
+            opener=self.connection.opener(ProxyHandler({}),HTTPSHandler(context=context),NoRedirect())
+            request=Request(endpoint(value['url'])+path,data=data,method=method,
+                headers={'Authorization':'Bearer '+token,'Accept':'application/json','Content-Type':'application/json'})
+            self._check(snapshot)
+            with opener.open(request,timeout=90) as response:
+                if response.status!=200 or response.headers.get('Content-Type','').partition(';')[0].strip().lower()!='application/json':
+                    raise AccountSqlError('invalid_response',502)
+                raw=response.read(MAX_RESPONSE_BYTES+1)
+            if len(raw)>MAX_RESPONSE_BYTES:raise AccountSqlError('invalid_response',502)
+            packet=_sql_projection(path,json.loads(raw))
+            self._check(snapshot)
+            previous=self.connection.routing_status(value)
+            self.connection.record_data_probe(value,sql_enabled=True,
+                sql_proposal_enabled=True if path in ('/api/sql/ask','/api/sql/propose') else previous.get('sql_proposal_enabled'),code='ready')
+            return packet
+        except HTTPError as exc:
+            status=exc.code;exc.close()
+            error=AccountSqlError('session_expired' if status==401 else 'sql_forbidden' if status==403 else
+                'sql_not_available' if status in (404,503) else 'sql_failed' if status in (400,409,413,422,429) else 'connection_failed',
+                status if status in (400,401,403,404,409,413,422,429,503) else 502)
+        except AccountSqlError as exc:error=exc
+        except (ssl.SSLError,ssl.CertificateError):error=AccountSqlError('tls_error',502)
+        except (TimeoutError,http.client.IncompleteRead):error=AccountSqlError('timeout',504)
+        except URLError as exc:error=AccountSqlError('tls_error' if isinstance(exc.reason,ssl.SSLError) else 'connection_failed',502)
+        except (ConnectionError,OSError):error=AccountSqlError('connection_failed',502)
+        except (ValueError,RecursionError,TypeError,KeyError):error=AccountSqlError('invalid_response',502)
+        self._failure(error,snapshot)
+        raise error
+
+    async def relay(self,request):
+        try:
+            path,method=request.url.path,request.method
+            if SQL_METHODS.get(path)!=method or request.query_params:raise AccountSqlError('invalid_request')
+            snapshot=await run_in_threadpool(self._snapshot)
+            fields=None
+            if method=='POST':
+                if request.headers.get('content-type','').partition(';')[0].strip().lower()!='application/json':
+                    raise AccountSqlError('invalid_request',415)
+                buffer=bytearray()
+                async for chunk in request.stream():
+                    if len(buffer)+len(chunk)>MAX_REQUEST_BYTES:raise AccountSqlError('request_too_large',413)
+                    buffer.extend(chunk)
+                try:fields=json.loads(buffer)
+                except (ValueError,UnicodeError,RecursionError):raise AccountSqlError('invalid_request') from None
+            packet=await run_in_threadpool(self._request,path,method,fields=fields,snapshot=snapshot)
+            return JSONResponse(packet,headers={'Cache-Control':'no-store'})
+        except AccountSqlError as exc:
+            return JSONResponse({'error':str(exc),'code':exc.code},status_code=exc.status,headers={'Cache-Control':'no-store'})
+
+    def request_tool_data(self,path,method,*,fields=None,upload=None):
+        if upload is not None:raise AccountSqlError('invalid_request')
+        return self._request(path,method,fields=fields)
+
+    def sql_mcp_capabilities(self):
+        try:
+            snapshot=self._snapshot();value,_,identity,routing_revision,generation=snapshot
+            key=(identity,routing_revision,generation)
+            with self._health_lock:
+                if self._health.get('key')==key and self._health.get('until',0)>monotonic():return self._health['capabilities']
+                result=self.connection._probe(value);self._check(snapshot)
+                if not result.get('online') and result.get('code') in ('unauthorized','tls_error'):
+                    error=AccountSqlError('session_expired' if result['code']=='unauthorized' else 'tls_error',
+                                          401 if result['code']=='unauthorized' else 502)
+                    self._failure(error,snapshot)
+                    return False,False
+                available=result.get('online') is True and result.get('sql_enabled') is True
+                proposal=available and result.get('sql_proposal_enabled') is True
+                self.connection.record_data_probe(value,sql_enabled=result.get('sql_enabled') if result.get('online') else None,
+                    sql_proposal_enabled=result.get('sql_proposal_enabled') if result.get('online') else None,
+                    dashboard_enabled=result.get('dashboard_enabled') if result.get('online') else None,
+                    code='ready' if available else 'sql_not_available' if result.get('online') else result.get('code','connection_failed'))
+                self._health=dict(key=key,until=monotonic()+15,capabilities=(available,proposal))
+                return available,proposal
+        except (AccountSqlError,ValueError,OSError):return False,False
+
+
+def dashboard_query(params):
+    if not isinstance(params,dict) or set(params)-{'source','model'}:
+        raise AccountSqlError('invalid_request')
+    if params.get('source','live')!='live':raise AccountSqlError('invalid_request')
+    model=params.get('model','all')
+    if not isinstance(model,str) or not model.strip() or len(model)>64 or any(ord(c)<32 or ord(c)==127 for c in model):
+        raise AccountSqlError('invalid_request')
+    return {'source':'live','model':model}
+
+
+def dashboard_projection(value):
+    """Aggregate dashboard DTO only; users, alerts and arbitrary private keys never cross."""
+    def fail():raise AccountSqlError('invalid_response',502)
+    def text(item,limit=1024):
+        if not isinstance(item,str) or len(item)>limit or '\0' in item:fail()
+        return item
+    def number(item):
+        if item is None:return None
+        if type(item) not in (int,float) or not math.isfinite(item):fail()
+        return item
+    def day(item):
+        try:
+            if not isinstance(item,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',item):raise ValueError
+            date.fromisoformat(item)
+        except ValueError:fail()
+        return item
+    def mapping(item):
+        if not isinstance(item,dict):fail()
+        return item
+    def items(item,maximum):
+        if not isinstance(item,list) or len(item)>maximum:fail()
+        return item
+    if not isinstance(value,dict) or value.get('schema_version')!=1 or 'error' in value:fail()
+    source=mapping(value.get('source'))
+    if source.get('mode')!='live' or source.get('connected') is not True:
+        raise AccountSqlError('dashboard_unavailable',503)
+    generated=text(value.get('generated_at'),80)
+    try:datetime.fromisoformat(generated)
+    except ValueError:fail()
+    period=mapping(value.get('period'))
+    if period.get('time_zone')!='Asia/Shanghai':fail()
+    clean_period={key:day(period.get(key)) for key in ('start_date','end_date','kpi_date')}
+    clean_period.update(time_zone='Asia/Shanghai',date_basis=text(period.get('date_basis')))
+    def metric(item):
+        item=mapping(item)
+        return dict(value=number(item.get('value')),previous=number(item.get('previous')),
+                    trend=[number(point) for point in items(item.get('trend',[]),400)],
+                    unit=text(item.get('unit'),80),label=text(item.get('label'),160))
+    kpis=mapping(value.get('kpis'))
+    clean_kpis={key:metric(kpis.get(key)) for key in ('active_users','treatment_hours','reported_events')}
+    if 'online_rate' in kpis:clean_kpis['online_rate']=metric(kpis['online_rate'])
+    if 'avg_ahi' in kpis:clean_kpis['avg_ahi']=metric(kpis['avg_ahi'])
+    daily=[]
+    for row in items(value.get('daily'),400):
+        row=mapping(row)
+        daily.append(dict(date=day(row.get('date')),**{key:number(row.get(key)) for key in ('active_users','treatment_hours','event_count','online_rate')}))
+    fleet=mapping(value.get('fleet'));quality=mapping(value.get('data_quality'))
+    result=dict(schema_version=1,source=dict(mode='live',connected=True,label='服务器数据',origin='business-server'),
+        generated_at=generated,period=clean_period,model_scope=[text(item,64) for item in items(value.get('model_scope'),256)],
+        kpis=clean_kpis,daily=daily,users=[],alerts=[],alert_distribution=[],
+        fleet={key:number(fleet.get(key)) for key in ('online','total','in_therapy','offline','latency_seconds')},
+        data_quality={**{key:number(quality.get(key)) for key in ('expected_records','received_records','lost_records','loss_rate')},
+                      'unit':'records','basis':text(quality.get('basis'))},
+        constraints=[text(item,2048) for item in items(value.get('constraints'),100)],insights=[])
+    if 'model_options' in value:
+        options=[]
+        for option in items(value['model_options'],256):
+            option=mapping(option)
+            cleaned=dict(value=text(option.get('value'),64),label=text(option.get('label'),160))
+            if 'home_only' in option:
+                if type(option['home_only']) is not bool:fail()
+                cleaned['home_only']=option['home_only']
+            options.append(cleaned)
+        result['model_options']=options
+    if 'home' in value:
+        home=mapping(value['home']);metrics=[];charts=[]
+        for item in items(home.get('metrics'),200):
+            item=mapping(item);cleaned=dict(label=text(item.get('label'),160),value=number(item.get('value')),unit=text(item.get('unit'),80))
+            if 'digits' in item:
+                if type(item['digits']) is not int or not 0<=item['digits']<=12:fail()
+                cleaned['digits']=item['digits']
+            metrics.append(cleaned)
+        for chart in items(home.get('charts'),100):
+            chart=mapping(chart);points=[]
+            for point in items(chart.get('points'),400):
+                point=mapping(point);points.append(dict(date=day(point.get('date')),value=number(point.get('value'))))
+            charts.append(dict(label=text(chart.get('label'),160),unit=text(chart.get('unit'),80),points=points))
+        result['home']=dict(metrics=metrics,charts=charts)
+    for insight in items(value.get('insights',[]),100):
+        insight=mapping(insight)
+        if insight.get('kind') not in ('summary','observation','next_step'):fail()
+        result['insights'].append(dict(kind=insight['kind'],title=text(insight.get('title'),160),
+            text=text(insight.get('text'),8192),evidence=[text(item,2048) for item in items(insight.get('evidence'),100)]))
+    return result
+
+
+class AccountDashboardRemoteData(AccountSqlRemoteData):
+    """A separate GET-only aggregate service, sharing account authority, never SQL paths."""
+    def request_tool_data(self,*args,**kwargs):
+        raise AccountSqlError('invalid_request')
+
+    def _failure(self,error,snapshot):
+        self._invalidate_bound(error,snapshot)
+        self.connection.record_dashboard_probe(snapshot[0],enabled=False if error.code=='dashboard_disabled' else None,code=error.code)
+
+    def request_dashboard(self,params,*,snapshot=None):
+        query=dashboard_query(params)
+        snapshot=snapshot or self._snapshot();self._check(snapshot)
+        value,token,_,_,_=snapshot
+        try:
+            context=ssl.create_default_context()
+            if value.get('certificate_pem'):
+                certificate(value['certificate_pem']);context.load_verify_locations(cadata=value['certificate_pem'])
+            opener=self.connection.opener(ProxyHandler({}),HTTPSHandler(context=context),NoRedirect())
+            request=Request(endpoint(value['url'])+'/api/workbench?'+urlencode(query),method='GET',
+                            headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
+            self._check(snapshot)
+            with opener.open(request,timeout=90) as response:
+                if response.status!=200 or response.headers.get('Content-Type','').partition(';')[0].strip().lower()!='application/json':
+                    raise AccountSqlError('invalid_response',502)
+                raw=response.read(1024*1024+1)
+            if len(raw)>1024*1024:raise AccountSqlError('invalid_response',502)
+            packet=dashboard_projection(json.loads(raw));self._check(snapshot)
+            self.connection.record_dashboard_probe(value,enabled=True,code='ready')
+            return packet
+        except HTTPError as exc:
+            status=exc.code;exc.close()
+            error=AccountSqlError('session_expired' if status==401 else 'dashboard_disabled' if status in (403,404)
+                else 'dashboard_unavailable' if status in (429,500,502,503,504) else 'invalid_request' if status in (400,413,422) else 'connection_failed',
+                status if status in (400,401,403,404,413,422,429,503) else 502)
+        except AccountSqlError as exc:error=exc
+        except (ssl.SSLError,ssl.CertificateError):error=AccountSqlError('tls_error',502)
+        except (TimeoutError,http.client.IncompleteRead):error=AccountSqlError('timeout',504)
+        except URLError as exc:error=AccountSqlError('tls_error' if isinstance(exc.reason,ssl.SSLError) else 'connection_failed',502)
+        except (ConnectionError,OSError):error=AccountSqlError('connection_failed',502)
+        except (ValueError,RecursionError,TypeError,KeyError):error=AccountSqlError('invalid_response',502)
+        self._failure(error,snapshot)
+        raise error
+
+    async def relay(self,request):
+        try:
+            if request.method!='GET' or request.url.path!='/api/workbench':raise AccountSqlError('invalid_request')
+            pairs=list(request.query_params.multi_items());params=dict(pairs)
+            if len(params)!=len(pairs):raise AccountSqlError('invalid_request')
+            dashboard_query(params)
+            snapshot=await run_in_threadpool(self._snapshot)
+            packet=await run_in_threadpool(self.request_dashboard,params,snapshot=snapshot)
+            return JSONResponse(packet,headers={'Cache-Control':'no-store'})
+        except AccountSqlError as exc:
+            return JSONResponse({'error':{'code':exc.code,'message':str(exc)}},status_code=exc.status,
+                                headers={'Cache-Control':'no-store'})
+
+
+class SqlRoutedRemoteData:
+    """Preserve the existing data/deep source; override only SQL selection."""
+    def __init__(self,base,account_sql):
+        self.base,self.account_sql=base,account_sql
+        self.account_dashboard=AccountDashboardRemoteData(account_sql.connection,account_sql.gate)
+    def __getattr__(self,name):return getattr(self.base,name)
+    @property
+    def sql_remote_data(self):
+        return self.account_sql if self.account_sql.connection.routing_enabled() else self.base
+    @property
+    def dashboard_remote_data(self):
+        return self.account_dashboard if self.account_sql.connection.routing_enabled() else self.base
+    def request_tool_data(self,path,method,*,fields=None,upload=None):
+        source=self.sql_remote_data if path in SQL_METHODS else self.base
+        return source.request_tool_data(path,method,fields=fields,upload=upload)

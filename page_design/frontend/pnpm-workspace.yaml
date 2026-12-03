@@ -1,3 +1,5 @@
 # Vite's pinned esbuild needs its installation script on a clean checkout.
 allowBuilds:
   esbuild@0.24.2: true
+minimumReleaseAgeExclude:
+  - dompurify@3.5.1

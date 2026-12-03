@@ -55,7 +55,13 @@ def _audit_operation(path, method, deep_route):
 
 
 def create_gateway(tokens, settings, *, sql_enabled=False, sql_tables=(), deep_service=None, deep_tokens=(),
-                   admin_password=None, usage_database=None, user_labels=None):
+                   admin_password=None, usage_database=None, user_labels=None, accounts=None, feedback=None, account_sql_roles=(), account_dashboard_enabled=False, feedback_ai=None):
+    account_sql_roles = frozenset(account_sql_roles)
+    if not account_sql_roles.issubset({'admin', 'member'}):
+        raise ValueError('Invalid account SQL roles')
+    if account_sql_roles and accounts is None:
+        raise ValueError('Account SQL access requires accounts')
+    account_sql_paths = {'/api/sql/schema', '/api/sql/query', '/api/sql/ask', '/api/sql/propose'}
     if not tokens or any(not TOKEN.fullmatch(token) for token in tokens):
         raise ValueError('网关需要至少一个符合格式的访问令牌。')
     if not settings.allowed_tables:
@@ -90,6 +96,20 @@ def create_gateway(tokens, settings, *, sql_enabled=False, sql_tables=(), deep_s
                 await run_in_threadpool(deep_service.close)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False, lifespan=lifespan)
+    if feedback is not None:
+        if accounts is None or feedback.accounts.database != accounts.database:
+            raise ValueError('Feedback requires the configured account service')
+        from data_gateway.feedback_routes import create_router as create_feedback_router
+        app.include_router(create_feedback_router(feedback))
+        from data_gateway.feedback_ai import FeedbackAI
+        from data_gateway.feedback_ai_routes import create_router as create_feedback_ai_router
+        ai_service = feedback_ai if feedback_ai is not None else FeedbackAI(accounts)
+        if ai_service.accounts is not accounts:
+            raise ValueError('Feedback AI requires the configured account service')
+        app.include_router(create_feedback_ai_router(ai_service))
+    if accounts is not None:
+        from data_gateway.account_routes import create_router as create_account_router
+        app.include_router(create_account_router(accounts))
     if deep_service is not None:
         from deep_analysis.asgi import create_router
 
@@ -101,6 +121,18 @@ def create_gateway(tokens, settings, *, sql_enabled=False, sql_tables=(), deep_s
         path = request.url.path
         if request.url.scheme != 'https':
             return _packet({'error': '未找到此网关接口。'}, 404)
+        if path.startswith('/api/feedback'):
+            from data_gateway.feedback_routes import feedback_method
+            if not feedback_method(path, request.method):
+                return _packet({'error': {'code': 'not_found', 'message': '接口不存在'}}, 404)
+            if feedback is None:
+                return _packet({'error': {'code': 'feedback_unavailable', 'message': '服务器尚未启用团队反馈'}}, 503)
+            return await call_next(request)
+        if path.startswith('/api/accounts'):
+            from data_gateway.account_routes import account_method
+            if accounts is None or not account_method(path, request.method):
+                return _packet({'error': {'code': 'not_found', 'message': '接口不存在'}}, 404)
+            return await call_next(request)
         if path in (ADMIN_PATH, ADMIN_USAGE_PATH):
             if not usage or request.method != 'GET':
                 return _packet({'error': '未找到此网关接口。'}, 404)
@@ -120,6 +152,23 @@ def create_gateway(tokens, settings, *, sql_enabled=False, sql_tables=(), deep_s
         encoded = candidate.encode('ascii')
         # Check every configured key before returning to avoid exposing token position.
         if not sum(compare_digest(encoded, key) for key in keys):
+            if accounts is not None and candidate.startswith('acct_'):
+                from data_gateway.accounts import AccountError
+                from data_gateway.account_routes import failure
+                try:
+                    user = await run_in_threadpool(accounts.me, candidate)
+                except AccountError as error:
+                    return failure(error)
+                except sqlite3.Error:
+                    return failure(AccountError('service_unavailable', '账号服务暂不可用', 503))
+                request.state.account_sql_allowed = bool(sql_enabled and user['role'] in account_sql_roles)
+                request.state.account_dashboard_allowed = bool(account_dashboard_enabled and request.state.account_sql_allowed)
+                if path == HEALTH_PATH:
+                    return await call_next(request)
+                dashboard_route = path == '/api/workbench' and request.method == 'GET' and request.state.account_dashboard_allowed
+                if not dashboard_route and (path not in account_sql_paths or not request.state.account_sql_allowed):
+                    return failure(AccountError('forbidden', 'Account is not authorized for this operation', 403))
+                return await gateway_request(request, call_next, path, False, encoded)
             return _packet({'error': '网关访问令牌无效。'}, 401, {'WWW-Authenticate': 'Bearer'})
         if presence:
             versions = request.headers.getlist('x-vv-man-version')
@@ -165,7 +214,7 @@ def create_gateway(tokens, settings, *, sql_enabled=False, sql_tables=(), deep_s
                     return _deep_error('invalid_filename', '文件名称无效。', 400)
                 request.state.remote_deep_upload = True
             request.state.deep_analysis_context = sha256(b'data-agent:deep-owner:v1\x00' + encoded).hexdigest()
-        if usage and path != HEALTH_PATH:
+        if usage and path != HEALTH_PATH and not hasattr(request.state, 'account_sql_allowed'):
             try:
                 await run_in_threadpool(usage.record, encoded)
             except sqlite3.Error:
@@ -190,18 +239,28 @@ def create_gateway(tokens, settings, *, sql_enabled=False, sql_tables=(), deep_s
                 return _packet({'error': '无法读取网关使用记录，请稍后重试。'}, 503)
 
     @app.get(HEALTH_PATH)
-    def health():
-        return _packet({'service': 'data-agent-gateway', 'version': APP_VERSION, 'sql_enabled': sql_enabled,
-                        'sql_proposal_enabled': sql_enabled and proposal_configured(),
-                        'deep_analysis_enabled': deep_service is not None})
+    def health(request: Request):
+        account_request = hasattr(request.state, 'account_sql_allowed')
+        effective_sql = request.state.account_sql_allowed if account_request else sql_enabled
+        return _packet({'service': 'data-agent-gateway', 'version': APP_VERSION, 'sql_enabled': effective_sql,
+                        'sql_proposal_enabled': effective_sql and proposal_configured(),
+                        'dashboard_enabled': bool(account_dashboard_enabled and effective_sql),
+                        'deep_analysis_enabled': not account_request and deep_service is not None, 'accounts_enabled': accounts is not None,
+                        'feedback_enabled': feedback is not None, 'feedback_schema': 3 if feedback is not None else None})
 
     @app.get('/api/workbench')
     def workbench(request: Request):
         query = {key: request.query_params.getlist(key) for key in request.query_params}
         try:
-            result = dashboard(query, settings=settings)
-            if query.get('source', ['demo'])[0] == 'live' and result['source']['mode'] != 'live':
-                return _packet({'error': '网关未能读取已配置的真实数据源。'}, 503)
+            if set(query) - {'source', 'model'} or any(len(values) != 1 for values in query.values()): raise ValueError()
+            if query.get('source', ['live']) != ['live']: raise ValueError()
+            model = query.get('model', ['all'])[0]
+            if not isinstance(model, str) or not model.strip() or len(model) > 64 or any(ord(c) < 32 or ord(c) == 127 for c in model): raise ValueError()
+            query['source'] = ['live']
+            result = dashboard(query, settings=query_settings, aggregate_only=True)
+            if result['source']['mode'] != 'live':
+                return _packet({'error': 'Live dashboard unavailable'}, 503)
+            result['users'], result['alerts'] = [], []
             return _packet(result)
         except ValueError:
             return _packet({'error': '数据看板请求参数无效。'}, 400)

@@ -35,14 +35,12 @@ def workspace_entries(meta, folder, has_ui, errors):
         path, slot = entry.get('path'), entry.get('slot')
         access = entry.get('access')
         mode = entry.get('mode')
-        detection = (folder.name == key == 'respiratory' and identifier == 'analysis'
-                     and mode == 'embedded' and path == '/events' and access == 'selected-record')
         module = (key == folder.name and re.fullmatch(r'[a-z][a-z0-9-]*', folder.name)
                   and has_ui and path == f'/module/{key}/' and mode == 'standalone'
                   and access == 'plugin-managed')
         if (not isinstance(identifier, str) or not re.fullmatch(r'[a-z][a-z0-9-]*', identifier)
                 or identifier in identifiers or not isinstance(title, str) or not title.strip()
-                or slot not in ('tools', 'sidebar') or not (detection or module)):
+                or slot not in ('tools', 'sidebar') or not module):
             errors.append(f'{folder.name}: invalid workspace entry {identifier!r}')
             continue
         identifiers.add(identifier)

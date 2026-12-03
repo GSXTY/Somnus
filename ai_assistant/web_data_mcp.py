@@ -48,6 +48,7 @@ def data_available(remote):
 
 
 def available_data_mcp_names(remote):
+    remote=external_tools.sql_source(remote)
     if getattr(remote, 'mode', 'local') == 'remote':
         database, proposal = remote.sql_mcp_capabilities()
     elif data_available(remote):

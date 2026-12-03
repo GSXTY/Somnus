@@ -6,10 +6,9 @@ import sys
 
 ROOT = Path(SPECPATH).parent
 assets = {
-    'event_detection': ('index.html', 'viewer.js', 'annotation-model.js'),
     'page_design': (
-        'dashboard.html', 'dashboard.js', 'dashboard.css', 'events.css',
-        'vendor/bootstrap.min.css', 'vendor/bootstrap.LICENSE', 'web/index.html', 'web/embed.html', 'web/build-manifest.json',
+        'dashboard.html', 'dashboard.js', 'dashboard.css',
+        'vendor/bootstrap.min.css', 'vendor/bootstrap.LICENSE', 'web/index.html', 'web/embed.html', 'web/login.html', 'web/build-manifest.json',
     ),
     'plugins/respiratory': ('plugin.json', 'tools.py'),
     'skills/project-handoff': ('SKILL.md',),
@@ -25,7 +24,8 @@ analysis = Analysis(
     [str(ROOT / 'launcher.py')],
     pathex=[str(ROOT)],
     datas=datas,
-    hiddenimports=['plugins.respiratory.tools', 'sqlglot.dialects.sqlite', 'sqlglot.dialects.mysql'],
+    hiddenimports=['plugins.respiratory.tools', 'server.expert_runs',
+                   'sqlglot.dialects.sqlite', 'sqlglot.dialects.mysql'],
     excludes=['webview', 'matplotlib', 'scipy', 'IPython', 'pytest', 'torch', 'tkinter'],
 )
 exe = EXE(

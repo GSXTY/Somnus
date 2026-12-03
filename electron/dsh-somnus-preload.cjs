@@ -6,6 +6,15 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Only loopback API paths are accepted by the main process handler.
  */
 contextBridge.exposeInMainWorld('somnusApi', {
+  taskNotifications: {
+    show: notice => ipcRenderer.invoke('somnus:task-notification:show', notice),
+    close: id => ipcRenderer.invoke('somnus:task-notification:close', id),
+    subscribe: listener => {
+      const receive = (_event, value) => listener(value);
+      ipcRenderer.on('somnus:task-notification:event', receive);
+      return () => ipcRenderer.off('somnus:task-notification:event', receive);
+    },
+  },
   request: (path, init = {}) => ipcRenderer.invoke('somnus:api:request', {
     path,
     method: init.method || 'GET',

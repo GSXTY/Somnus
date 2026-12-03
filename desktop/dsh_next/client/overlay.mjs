@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { delimiter, join } from 'node:path';
 import { replaceExact } from '../overlay.mjs';
 import { hideAccountNavigation, userProviderModels } from './native-account-overlay.mjs';
-import { waveformBuildPlugin } from './waveform-build.mjs';
 import { nativeModelSourceTabs } from './native-model-source-tabs.mjs';
+import { patchLiveTaskEvents, disableLegacyQuestionNotifications, disableSessionLogSettings, patchSomnusVersion } from './native-task-overlay.mjs';
 
 const base = 'packages/client/ui-plugin-manager/src/client';
 const entry = `${base}/index.ts`;
@@ -14,6 +14,7 @@ const sidebarBrand = 'packages/client/ui-brand-official/src/client/Brand.tsx';
 const theme = 'packages/client/ui-theme/src/client/index.ts';
 const contributionFiles = ['somnus-workbench.tsx', 'somnus-workbench.css', 'somnus-sidebar.css'];
 const workbenchFile = new URL(contributionFiles[0], import.meta.url);
+const somnusVersion = JSON.parse(readFileSync(new URL('../../../electron/package.json',import.meta.url),'utf8')).version;
 const nativeBridge = 'typeof window !== "undefined" && typeof window.somnusNext?.openPage === "function"';
 const sourceNativeBridge = `typeof window !== 'undefined' && typeof (window as Window & { somnusNext?: { openPage?: unknown } }).somnusNext?.openPage === 'function'`;
 
@@ -82,7 +83,7 @@ export async function compileWorkbench() {
     jsx: 'automatic',
     target: 'es2022',
     nodePaths: [join(frontendRoot, 'node_modules'), ...(process.env.NODE_PATH || '').split(delimiter).filter(Boolean)],
-    plugins: [waveformBuildPlugin, {
+    plugins: [{
       name: 'somnus-scoped-home-styles',
       setup(build) {
         build.onLoad({ filter: /(?:home-dashboard|sql-query|deep-analysis|deep-analysis-report)\.css$/ }, ({ path }) => ({
@@ -128,6 +129,9 @@ export async function buildInstalledClientOverlay(readSource, branding, readAsse
   const selectionFile = moduleFile('model-selection');
   const generalFile = moduleFile('settings-general');
   const permissionFile = moduleFile('permission-presets');
+  const questionFile = moduleFile('user-questions');
+  const sessionLogFile = moduleFile('settings-session-log');
+  const sessionControllerFile = `${packagePrefix}/@deepseek-ai/dsh-api-session-controller/lib/client.js`;
   const { code, style } = await compileWorkbench();
   const styleLiteral = JSON.stringify(style);
   const register = `{
@@ -167,7 +171,7 @@ export async function buildInstalledClientOverlay(readSource, branding, readAsse
   // Export the existing settings class map for our ACP extension.
   const modelsSource = patchOne(userProviderModels(readSource(modelsFile).toString('utf8'), modelsFile), /function apply\(ctx\)\s*\{/g,
     ([anchor]) => `${anchor}ctx.provide('somnusNativeModelStyles',ModelsSection_module_css_default);`, modelsFile);
-  let generalSource = nativeGeneralSettings(readSource(generalFile).toString('utf8'), generalFile);
+  let generalSource = patchSomnusVersion(nativeGeneralSettings(readSource(generalFile).toString('utf8'), generalFile),somnusVersion,generalFile);
   generalSource = replaceExact(generalSource,
     'const shellStore={...shellHandle,create:()=>shellInstance};',
     'const shellStore={...shellHandle,create:()=>shellInstance};const disposeSomnusSettings=ctx.reflect.provide(`somnusSettings`,{open:section=>{if(section===void 0)shellInstance.actions.open();else shellInstance.actions.openSection(section)}});', generalFile);
@@ -206,5 +210,8 @@ export async function buildInstalledClientOverlay(readSource, branding, readAsse
     [selectionFile, Buffer.from(nativeModelSourceTabs(readSource(selectionFile).toString('utf8'), selectionFile))],
     [generalFile, Buffer.from(generalSource)],
     [permissionFile, Buffer.from(permissionSource)],
+    [questionFile,Buffer.from(disableLegacyQuestionNotifications(readSource(questionFile).toString('utf8'),questionFile))],
+    [sessionLogFile,Buffer.from(disableSessionLogSettings(readSource(sessionLogFile).toString('utf8'),sessionLogFile))],
+    [sessionControllerFile,Buffer.from(patchLiveTaskEvents(readSource(sessionControllerFile).toString('utf8'),sessionControllerFile))],
   ]);
 }

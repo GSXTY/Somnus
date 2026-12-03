@@ -1,16 +1,19 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { cachePath } from '../storage-paths.mjs';
+import { patchDetectionCsvUploadPreload } from './client/detection-csv-upload.mjs';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { join, normalize, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { replaceExact } from './overlay.mjs';
+import { copyPluginSources, pluginBundlePlan, retiredBundlePaths } from './source-overlay.mjs';
 import { buildInstalledClientOverlay } from './client/overlay.mjs';
 import { buildNativeDeepSeekReasoningOverlay } from './host/native-deepseek-reasoning.mjs';
+import { disableSessionLogUpload } from './host/session-log-policy.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const release = JSON.parse(await readFile(new URL('next-release.json', import.meta.url), 'utf8'));
@@ -76,9 +79,14 @@ export async function createSomnusChanges(read, { sourceBuild, profileBootFile }
     ['lib/somnus-desktop.mjs', Buffer.from(helperJs)],
     ['lib/product-profile.mjs', await readFile(new URL('host/product-profile.mjs', import.meta.url))],
     ['lib/standalone-main.mjs', await readFile(new URL('host/standalone-main.mjs', import.meta.url))],
+    ['lib/desktop-login.mjs', await readFile(new URL('host/desktop-login.mjs', import.meta.url))],
+    ['lib/task-notifications.mjs', await readFile(new URL('host/task-notifications.mjs', import.meta.url))],
+    ['lib/internal-beta-updater.mjs', await readFile(new URL('host/internal-beta-updater.mjs', import.meta.url))],
+    ['lib/beta-update-controller.mjs', await readFile(new URL('host/beta-update-controller.mjs', import.meta.url))],
+    [`${hostRoot}/dsh-session-log-deepseek/lib/index.js`,Buffer.from(disableSessionLogUpload(read(`${hostRoot}/dsh-session-log-deepseek/lib/index.js`).toString('utf8'),`${hostRoot}/dsh-session-log-deepseek/lib/index.js`))],
     ['lib/acp-host.mjs', await readFile(new URL('host/acp-host.mjs', import.meta.url))],
     ...sourceBuild ? [] : [['lib/main.js', standaloneMain(read)]],
-    ['lib/somnus-preload.cjs', Buffer.from(read('lib/preload-app.cjs').toString('utf8')
+    ['lib/somnus-preload.cjs', Buffer.from(patchDetectionCsvUploadPreload(read('lib/preload-app.cjs').toString('utf8'))
       .replace('location.protocol === `dsh-app:` && location.hostname === "app" && process.isMainFrame ? createProductApi() : { protocolVersion: 1 }',
         '(location.protocol === `dsh-app:` && location.hostname === "app" || location.protocol === "http:" && location.hostname === "127.0.0.1") && process.isMainFrame ? createProductApi() : { protocolVersion: 1 }')
       + '\nif (location.protocol === "http:" && location.hostname === "127.0.0.1" && process.isMainFrame) syncWindowsAppearance();\n'
@@ -103,6 +111,7 @@ export async function createSomnusChanges(read, { sourceBuild, profileBootFile }
       ['\t\tawait running?.shutdown.shutdown(0);', '\t\ttry { await running?.shutdown.shutdown(0); }\n\t\tfinally { await somnus.dispose(); }'],
     ])],
     [`${hostRoot}/dsh-desktop-host/lib/somnus-host-adapter.mjs`, await readFile(join(root, 'electron', 'dsh-next-host-adapter.mjs'))],
+    [`${hostRoot}/dsh-desktop-host/lib/somnus-detection-tools.mjs`, await readFile(join(root, 'electron', 'somnus-detection-tools.mjs'))],
     [`${hostRoot}/dsh-desktop-host/lib/somnus-native-migration.mjs`, await readFile(join(root, 'electron', 'somnus-native-migration.mjs'))],
     [`${hostRoot}/dsh-desktop-host/lib/somnus-provider-policy.mjs`, await readFile(join(root, 'electron', 'somnus-provider-policy.mjs'))],
     [profile, patch(profile, read, [
@@ -227,10 +236,11 @@ async function brandWindowsExecutable(input, output) {
   await writeFile(output, Buffer.from(executable.generate()), { flag: 'wx' });
 }
 
-function copyWindowsTree(source, target, ignored = []) {
+function copyWindowsTree(source, target, ignored = [], ignoredDirectories = []) {
   return new Promise((complete, reject) => {
     const child = spawn('robocopy.exe', [source, target, '/E', '/XJ', '/MT:12', '/R:0', '/W:0',
-      '/NFL', '/NDL', '/NJH', '/NJS', '/NP', ...ignored.length ? ['/XF', ...ignored] : []],
+      '/NFL', '/NDL', '/NJH', '/NJS', '/NP', ...ignored.length ? ['/XF', ...ignored] : [],
+      ...ignoredDirectories.length ? ['/XD', ...ignoredDirectories] : []],
     { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] });
     child.once('error', reject);
     child.once('exit', (code) => {
@@ -253,7 +263,8 @@ async function stage(installation, backend, installer) {
   const preview = await mkdtemp(join(scratch, 'somnus-next-stage-'));
   const app = join(preview, 'win-unpacked');
   const target = join(app, 'resources', 'app.asar');
-  await copyWindowsTree(source, app, [join(source, 'DSH Next.exe'), original, join(source, 'resources', 'app-update.yml')]);
+  await copyWindowsTree(source, app, [join(source, 'DSH Next.exe'), original, join(source, 'resources', 'app-update.yml')],
+    await retiredBundlePaths(join(source, 'resources', 'bundles')));
   await brandWindowsExecutable(join(source, 'DSH Next.exe'), join(app, 'Somnus.exe'));
   await cp(join(root, branding.assets.appMark), join(app, 'resources', 'icon.png'));
   for (const name of ['somnus.ico', 'tray.ico']) await cp(join(root, branding.assets.windowsIcon), join(app, 'resources', name));
@@ -274,29 +285,12 @@ async function stage(installation, backend, installer) {
   for (const name of ['agents', 'shared-documents', 'bundles', 'THIRD_PARTY_LICENSES']) {
     const previous = join(legacyResources, name);
     if (await stat(previous).then(info => info.isDirectory(), () => false)) {
-      await copyWindowsTree(previous, join(app, 'resources', name));
+      await copyWindowsTree(previous, join(app, 'resources', name), [], name === 'bundles' ? await retiredBundlePaths(previous) : []);
     }
   }
-  // The installer carries its own copies of the plugins built from this tree:
-  // `plugins-ui/somnus-home` plus every `plugins-ui/tools/<name>`. Always copy
-  // from source so a full stage matches the plugins actually built here, even
-  // when the local `app/resources/bundles` copy is stale or missing.
-  const pluginSources = [join(root, 'plugins-ui', 'somnus-home')];
-  const toolSources = await readdir(join(root, 'plugins-ui', 'tools'), { withFileTypes: true }).catch(() => []);
-  for (const entry of toolSources.filter(item => item.isDirectory()).sort((left, right) => left.name.localeCompare(right.name))) {
-    pluginSources.push(join(root, 'plugins-ui', 'tools', entry.name));
-  }
-  await mkdir(join(app, 'resources', 'bundles'), { recursive: true });
-  for (const source of pluginSources) {
-    if (!(await stat(join(source, 'package.json')).then(info => info.isFile(), () => false))) continue;
-    const name = source.split(/[\\/]/).filter(Boolean).pop();
-    if (!(await stat(join(source, 'dist', 'client.js')).then(info => info.isFile(), () => false))) {
-      throw new Error(`Build the Somnus plugin first: ${source.replace(root, '')}/dist/client.js is missing.`);
-    }
-    const target = join(app, 'resources', 'bundles', name);
-    await rm(target, { recursive: true, force: true });
-    await cp(source, target, { recursive: true });
-  }
+  const destination = join(app, 'resources', 'bundles');
+  const plan = await pluginBundlePlan(root, destination);
+  await copyPluginSources(plan, destination, preview);
   await cp(join(root, 'USER_GUIDE.md'), join(app, 'resources', '使用说明.txt'));
   await writeVerifiedArchive(original, target, changes);
   await writeFile(join(preview, 'stage.json'), JSON.stringify({ upstream: release, executable: join(app, 'Somnus.exe') }, null, 2));

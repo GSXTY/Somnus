@@ -1,15 +1,18 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { mkdtemp, readFile, rm } = require('node:fs/promises');
+const { mkdtemp, readFile, writeFile, rm } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { createDesktopTray, folderLaunchArgument, keepWindowInTray } = require('./desktop-tray.cjs');
 const { openProjectFolder } = require('./project-folders.cjs');
 
-test('tray keeps the window resident, opens common commands, and remembers independent notification switches', async t => {
+test('tray exposes only show, connected update check and exit while preserving residency and existing notification preferences', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'somnus-tray-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  const preferences = { assistantComplete: false, assistantFailed: true, analysisComplete: true, analysisFailed: false };
+  const settingsFile = path.join(dir, 'desktop-notifications.json');
+  await writeFile(settingsFile, JSON.stringify(preferences));
   let native, selected;
   class Tray extends EventEmitter {
     constructor() { super(); native = this; }
@@ -19,47 +22,40 @@ test('tray keeps the window resident, opens common commands, and remembers indep
   }
   const options = {
     Tray, Menu: { buildFromTemplate: menu => menu }, dataDir: dir,
-    show: () => { selected = 'show'; }, openProfiles: () => { selected = 'profiles'; },
-    openRecovery: () => { selected = 'recovery'; }, quit: () => { selected = 'quit'; },
+    show: () => { selected = 'show'; }, checkUpdates: () => { selected = 'updates'; }, openFolder: () => { selected = 'folder'; },
+    openProfiles: () => { selected = 'profiles'; }, openRecovery: () => { selected = 'recovery'; },
+    quit: () => { selected = 'quit'; },
   };
   const controller = await createDesktopTray(options);
-  assert.equal(native.menu.some(item => item.label === '打开 DSH 终端'), false);
-  native.emit('click');
-  assert.equal(selected, 'show');
-  native.menu.find(item => item.label === '运行配置…').click();
-  assert.equal(selected, 'profiles');
-  native.menu.find(item => item.label === '故障恢复…').click();
-  assert.equal(selected, 'recovery');
-  const switches = native.menu.find(item => item.label === '任务通知').submenu;
-  switches[0].click({ checked: false });
-  switches[3].click({ checked: false });
-  await controller.flush();
-  assert.deepEqual(JSON.parse(await readFile(path.join(dir, 'desktop-notifications.json'), 'utf8')), {
-    assistantComplete: false, assistantFailed: true, analysisComplete: true, analysisFailed: false,
-  });
+  assert.equal(native.label, 'Somnus');
+  assert.deepEqual(native.menu.map(item => item.label), ['显示 Somnus', '检查更新…', '退出 Somnus']);
+  assert.equal(native.menu.length, 3);
+  assert.ok(native.menu.every(item => typeof item.click === 'function' && !item.submenu && !item.type));
+  native.emit('click'); assert.equal(selected, 'show');
+  native.emit('double-click'); assert.equal(selected, 'show');
+  selected = undefined; native.menu[0].click(); assert.equal(selected, 'show');
   assert.equal(controller.allowsNotification('assistant', false), false);
   assert.equal(controller.allowsNotification('assistant', true), true);
   assert.equal(controller.allowsNotification('deep-analysis', false), true);
   assert.equal(controller.allowsNotification('deep-analysis', true), false);
-  let hidden = 0;
-  let closeIntercepted = 0;
-  let resident = true;
-  const window = new EventEmitter();
-  window.hide = () => { hidden++; };
+  await controller.flush();
+  assert.deepEqual(JSON.parse(await readFile(settingsFile, 'utf8')), preferences);
+  let hidden = 0, closeIntercepted = 0, resident = true;
+  const window = new EventEmitter(); window.hide = () => { hidden++; };
   keepWindowInTray(window, () => resident);
   const event = { preventDefault() { closeIntercepted++; } };
-  window.emit('close', event);
-  resident = false;
-  window.emit('close', event);
-  assert.equal(hidden, 1);
-  assert.equal(closeIntercepted, 1);
-  native.menu.find(item => item.label === '退出 Somnus').click();
-  assert.equal(selected, 'quit');
-  controller.destroy();
-  assert.equal(native.destroyed, true);
+  window.emit('close', event); resident = false; window.emit('close', event);
+  assert.equal(hidden, 1); assert.equal(closeIntercepted, 1);
+  native.menu[1].click(); assert.equal(selected, 'updates');
+  native.menu[2].click(); assert.equal(selected, 'quit');
+  controller.destroy(); assert.equal(native.destroyed, true);
   const reopened = await createDesktopTray(options);
+  assert.deepEqual(native.menu.map(item => item.label), ['显示 Somnus', '检查更新…', '退出 Somnus']);
   assert.equal(reopened.allowsNotification('deep-analysis', true), false);
   reopened.destroy();
+  const legacy = await createDesktopTray({ ...options, checkUpdates: undefined });
+  assert.deepEqual(native.menu.map(item => item.label), ['显示 Somnus', '退出 Somnus']);
+  legacy.destroy();
 });
 
 test('shortcut folder arguments resolve against the caller and skip profile paths', () => {

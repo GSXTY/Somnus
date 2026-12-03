@@ -10,7 +10,6 @@ import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,9 +22,8 @@ def main():
                 probe.bind(('127.0.0.1', 0))
                 port = probe.getsockname()[1]
             env = os.environ.copy()
-            env.update(WEB_CONCURRENCY='1', AI_ASSISTANT_BASE_URL='', AI_ASSISTANT_MODEL='', AI_ASSISTANT_API_KEY='')
+            env.update(AI_AGENT_DATA_DIR=temp, WEB_CONCURRENCY='1', AI_ASSISTANT_BASE_URL='', AI_ASSISTANT_MODEL='', AI_ASSISTANT_API_KEY='')
             env.pop('AI_AGENT_SESSION_MODE', None)
-            env.pop('RESPIRATORY_CSV', None)
             base = f'http://127.0.0.1:{port}'
             first = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
             second = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
@@ -61,10 +59,9 @@ def main():
                     for asset in re.findall(r'(?:src|href)="(/workbench-assets/[^\"]+)"', html):
                         assert request(asset)
                     plugins = request('/api/plugins')['plugins']
-                    analysis, = next(plugin for plugin in plugins if plugin['key'] == 'respiratory')['workspace_entries']
-                    assert analysis['path'] == '/events' and analysis['access'] == 'selected-record'
-                    assert '<h1>波形分析</h1>' in request(analysis['path'] + '?embedded=1')
-                    assert 'href="/" class="events-return-link"' in request(analysis['path'])
+                    respiratory = next(plugin for plugin in plugins if plugin['key'] == 'respiratory')
+                    assert not respiratory['workspace_entries']
+                    assert health['entrypoints']['detector_api'] == '/api/expert/runs'
                     assert request('/api/workbench?source=live')['data_quality']['loss_rate'] is None
                     assert not request('/api/assistant/status')['configured']
                     created = request('/api/assistant/conversations', packet={'title': 'synthetic smoke'})['conversation']
@@ -72,21 +69,16 @@ def main():
                         assert request('/api/assistant/conversations', client=second)['conversations'] == []
                     else:
                         assert request('/api/assistant/conversations', client=no_cookies)['conversations'][0]['id'] == created['id']
-                    csv = ('time,流量,压力\n2026-01-01 00:00:00,1,400\n2026-01-01 00:00:01,2,400\n'
-                           '2026-01-01 00:00:02,3,400\n2026-01-01 00:00:03,1,400\n').encode()
-                    meta = request('/api/open', raw=csv)
-                    assert request('/api/meta')['file_id'] == meta['file_id']
-                    wave = request('/api/wave?' + urlencode(dict(file_id=meta['file_id'], start=0, end=3, pixels=200, mode='raw', channel='流量')))
-                    assert wave['series']['流量']
-                    if mode == 'isolated':
+                    for path, method, expected in (('/events', 'GET', 410), ('/api/open', 'POST', 404),
+                                                   ('/api/expert/runs', 'POST', 400)):
                         try:
-                            request('/api/meta', client=second)
-                            raise AssertionError('another browser inherited the first recording')
+                            request(path, raw=b'' if method == 'POST' else None)
                         except HTTPError as error:
-                            assert error.code == 400
-                    else:
-                        assert request('/api/meta', client=no_cookies)['file_id'] == meta['file_id']
-                    print(f'PASS: real Uvicorn {mode}, docs/assets/dashboard/chat/CSV/wave and browser context semantics')
+                            assert error.code == expected, (path, error.code)
+                            error.close()
+                        else:
+                            raise AssertionError(f'{method} {path} should return {expected}')
+                    print(f'PASS: real Uvicorn {mode}, docs/assets/dashboard/chat, Detector routes and browser ownership')
                 finally:
                     process.terminate()
                     process.wait(timeout=10)

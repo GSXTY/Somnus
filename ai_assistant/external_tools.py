@@ -80,13 +80,16 @@ def safe_sql_failure(error):
     return '只读查询未通过校验或执行失败。请核对授权表、字段及查询范围。'
 
 
+def sql_source(remote):
+    """Account routing changes SQL only; keep deep/file services on their original source."""
+    return getattr(remote,'sql_remote_data',remote)
+
+
 def configured_data_tools(remote, local_deep, *, attached):
     remote_mode = getattr(remote, 'mode', 'local')
-    if remote_mode != 'local':
-        use_sql = deep = remote_mode == 'remote'
-    else:
-        use_sql = bool(SqlSettings.from_env().allowed_tables)
-        deep = local_deep is not None
+    sql_mode=getattr(sql_source(remote),'mode','local')
+    use_sql=sql_mode=='remote' if sql_mode!='local' else bool(SqlSettings.from_env().allowed_tables)
+    deep=remote_mode=='remote' if remote_mode!='local' else local_deep is not None
     enabled = {SCHEMA, QUERY} if use_sql else set()
     if deep:
         enabled.add(STATUS)
@@ -151,6 +154,7 @@ def _text(arguments, key, limit, *, optional=False):
 
 
 def _query(source, arguments, *, analysis=False):
+    source=sql_source(source)
     question = _text(arguments, 'db_question' if analysis else 'question', 2000, optional=True)
     statement = _text(arguments, 'sql', 20000, optional=True)
     if (question is None) == (statement is None):
@@ -182,6 +186,7 @@ def _query(source, arguments, *, analysis=False):
 
 
 def propose_data_sql(source, arguments):
+    source=sql_source(source)
     if set(arguments) != {'question'}:
         return failure('请仅提供待转为 SQL 的问题。')
     try:
@@ -292,12 +297,12 @@ def call_data_tool(name, arguments, *, remote, local_deep, attached, stores, kno
     if set(arguments) - FIELDS[name]:
         return failure('工具参数无效。')
     try:
-        remote_mode = getattr(remote, 'mode', 'local')
+        remote_mode = getattr(sql_source(remote), 'mode', 'local')
         source = '远程只读网关' if remote_mode == 'remote' else '本机配置的授权只读数据库'
         if name == SCHEMA:
             table = _text(arguments, 'table', 128, optional=True)
             if remote_mode == 'remote':
-                tables = remote.request_tool_data('/api/sql/schema', 'GET')['tables']
+                tables = sql_source(remote).request_tool_data('/api/sql/schema', 'GET')['tables']
             else:
                 settings = SqlSettings.from_env()
                 if not settings.allowed_tables:
