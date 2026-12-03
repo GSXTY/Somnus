@@ -6,6 +6,8 @@ The production identity is `com.vvfly.somnusnext`; the existing `%APPDATA%/VVFLY
 
 Use Windows x64, Node 24, the pinned `electron/pnpm-lock.yaml` build dependencies and the product's real source-build output. The version in `electron/package.json`, the packaged ASAR and the installer must agree. The source pipeline is `desktop/dsh_next/source-build.mjs --build`; its successful `somnus-source-build.json` contains the actual `application` directory. Do not substitute a path guessed from a build log.
 
+NSIS receives an explicit Electron version from the sanitized runtime's hash-bound `version` file. A developer's `electron/package.json` dependency cannot substitute for that runtime version; the product version remains a separate value.
+
 The manually dispatched **Beta installer (manual, artifacts only)** workflow builds frontend, backend and the pinned source application, provisions the checked-in locked Codex/CodeBuddy runtimes, verifies their version commands, sanitizes the resulting application and invokes NSIS. It uploads artifacts only. It has no publishing permissions, release token, automatic trigger or cross-repository release step. It does not reuse a developer's local `app` directory. A failed runtime or dependency check stops the build; no placeholder installer is uploaded.
 
 For a local build, first assemble and review the complete production runtime. A reviewed local candidate can be used, but its provenance is explicitly marked **not a clean CI build**. Do not copy `app` wholesale or publish a developer installation.
