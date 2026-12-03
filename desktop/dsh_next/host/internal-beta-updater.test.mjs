@@ -5,7 +5,7 @@ import {mkdtemp,readFile,writeFile,readdir,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Readable} from 'node:stream';
-import {createInternalBetaUpdater,selectRelease,checksumText,RELEASE_API,RELEASE_ROOT,UpdateError,openReleaseStream,boundedBytes,createElectronReleaseRequest,installerShellCommand,markInternetFile} from './internal-beta-updater.mjs';
+import {createInternalBetaUpdater,selectRelease,checksumText,RELEASE_API,RELEASE_ROOT,RELEASE_ATOM,selectAtomRelease,UpdateError,openReleaseStream,boundedBytes,createElectronReleaseRequest,installerShellCommand,markInternetFile} from './internal-beta-updater.mjs';
 import {createBetaUpdateController} from './beta-update-controller.mjs';
 const version='0.3.0-beta.11',current='0.3.0-beta.10',tag='v'+version,name='Somnus-Setup-'+version+'-windows-x64.exe';
 function fixture(changes={}){
@@ -172,4 +172,49 @@ test('downloaded Windows fixture retains a real internet zone marker',async()=>{
  const marker=await readFile(join(root,folder,name)+':Zone.Identifier','utf8');
  assert.ok(marker.includes(String.fromCharCode(13,10)+'ZoneId=3'+String.fromCharCode(13,10)));
  assert.ok(marker.includes('HostUrl='+f.url));
+});
+
+function atomFeed(tags=[tag]){return Buffer.from('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><id>tag:github.com,2008:https://github.com/GSXTY/Somnus-Releases/releases</id>'+tags.map(t=>'<entry><id>tag:github.com,2008:Repository/1458474107/'+t+'</id><link rel="alternate" type="text/html" href="https://github.com/GSXTY/Somnus-Releases/releases/tag/'+t+'"/></entry>').join('')+'</feed>');}
+test('explicit API rate limit uses official Atom then same-tag manifest and checksum, actual download still verifies',async()=>{
+ const f=fixture(),calls=[],folder=await mkdtemp(join(tmpdir(),'somnus-rate-'));
+ const core=createInternalBetaUpdater({currentVersion:current,cacheDir:join(folder,'cache'),mark:async()=>{},request:async(url,options)=>{
+  calls.push(url);if(url===RELEASE_API)throw new UpdateError('api_rate_limited');
+  if(url===RELEASE_ATOM)return {body:Readable.from([atomFeed()])};return f.request(url,options);
+ }});
+ assert.equal((await core.check()).phase,'available');assert.deepEqual(calls.slice(0,2),[RELEASE_API,RELEASE_ATOM]);
+ assert.equal(calls.filter(u=>u===f.url).length,0);assert.equal((await core.download()).phase,'downloaded');
+});
+test('generic API failure does not fall back, failed checks are never cached',async()=>{
+ let calls=0;const core=createInternalBetaUpdater({currentVersion:current,request:async url=>{assert.equal(url,RELEASE_API);calls++;throw new UpdateError('network_error');}});
+ assert.equal((await core.check()).code,'network_error');await core.check();assert.equal(calls,2);
+});
+test('successful checks are cached briefly without extending expiry; rate-limit fallback failure remains explicit',async()=>{
+ const f=fixture();let clock=1000;const core=createInternalBetaUpdater({currentVersion:current,request:f.request,now:()=>clock});
+ await core.check();const count=f.calls.length;clock+=299999;await core.check();assert.equal(f.calls.length,count);clock++;await core.check();assert.equal(f.calls.length,count*2);
+ const failed=createInternalBetaUpdater({currentVersion:current,request:async url=>{throw new UpdateError(url===RELEASE_API?'api_rate_limited':'network_error');}});
+ assert.equal((await failed.check()).code,'api_rate_limited');
+});
+test('Atom rejects spoofed repo, declarations, duplicate tags and foreign links; stable channel stays stable',()=>{
+ assert.equal(selectAtomRelease(atomFeed(['v0.3.0-beta.9']),current).release,null);
+ assert.equal(selectAtomRelease(atomFeed(['v0.3.1-beta.1']),'0.3.0').release,null);
+ for(const data of [atomFeed().toString().replace('Repository/1458474107','Repository/9'),atomFeed().toString().replace('<feed','<!DOCTYPE x><feed'),atomFeed([tag,tag]),atomFeed().toString().replace('/releases/tag/','/evil/tag/')])assert.throws(()=>selectAtomRelease(Buffer.from(data),current));
+});
+test('Electron transport only classifies API 403 remaining zero or 429 as rate limits',async()=>{
+ for(const [url,status,remaining,expected] of [[RELEASE_API,403,'0','api_rate_limited'],[RELEASE_API,429,null,'api_rate_limited'],[RELEASE_API,403,'1','network_error'],[RELEASE_ATOM,403,'0','network_error']]){
+  const request=createElectronReleaseRequest(async()=>new Response('denied',{status,headers:remaining===null?{}:{'x-ratelimit-remaining':remaining}}));
+  await assert.rejects(request(url),e=>e.code===expected);
+ }
+});
+
+test('Atom discovery cannot bypass cross-version protocol or sidecar hash mismatch',async()=>{
+ for(const bad of ['version','checksum']){
+  const f=fixture();const core=createInternalBetaUpdater({currentVersion:current,request:async(url,options)=>{
+   if(url===RELEASE_API)throw new UpdateError('api_rate_limited');
+   if(url===RELEASE_ATOM)return {body:Readable.from([atomFeed()])};
+   if(bad==='version'&&url.endsWith('.json'))return {body:Readable.from([JSON.stringify({...f.metadata,version:'0.3.0-beta.12'})])};
+   if(bad==='checksum'&&url.endsWith('.sha256'))return {body:Readable.from(['0'.repeat(64)+'  '+name+'\n'])};
+   return f.request(url,options);
+  }});
+  assert.equal((await core.check()).code,bad==='version'?'release_not_ready':'checksum_mismatch');
+ }
 });

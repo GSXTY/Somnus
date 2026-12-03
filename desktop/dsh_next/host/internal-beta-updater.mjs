@@ -6,6 +6,7 @@ import {execFile} from 'node:child_process';
 import {Readable} from 'node:stream';
 
 export const RELEASE_API='https://api.github.com/repos/GSXTY/Somnus-Releases/releases?per_page=30';
+export const RELEASE_ATOM='https://github.com/GSXTY/Somnus-Releases/releases.atom';
 export const RELEASE_ROOT='https://github.com/GSXTY/Somnus-Releases/releases/download/';
 export const MAX_INSTALLER_BYTES=1024*1024*1024;
 const VERSION=/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-beta\.(0|[1-9]\d{0,8}))?$/;
@@ -19,7 +20,7 @@ function safeHttps(value){
  if(url.protocol!=='https:'||url.username||url.password||url.hash||(url.port&&url.port!=='443')||!REDIRECT_HOSTS.has(url.hostname)||value.length>8192)throw fail('invalid_release');
  return url;
 }
-export async function openReleaseStream(url,{accept='application/octet-stream',timeout=60000,totalTimeout=60*60*1000,deadline=Date.now()+totalTimeout}={},redirects=0){
+export async function openReleaseStream(url,{accept='application/octet-stream',timeout=60000,totalTimeout=60*60*1000,deadline=Date.now()+totalTimeout,apiRequest=url===RELEASE_API}={},redirects=0){
  const target=safeHttps(url);if(redirects>5)throw fail('network_error');
  if(Date.now()>=deadline)throw fail('network_error');
  let responseRef;
@@ -35,13 +36,13 @@ export async function openReleaseStream(url,{accept='application/octet-stream',t
  if([301,302,303,307,308].includes(response.statusCode)){
   const location=response.headers.location;response.destroy();
   if(typeof location!=='string')throw fail('network_error');
-  return openReleaseStream(new URL(location,target).href,{accept,timeout,totalTimeout,deadline},redirects+1);
+  return openReleaseStream(new URL(location,target).href,{accept,timeout,totalTimeout,deadline,apiRequest},redirects+1);
  }
- if(response.statusCode!==200){response.destroy();throw fail('network_error');}
+ if(response.statusCode!==200){const limited=apiRequest&&(response.statusCode===429||(response.statusCode===403&&String(response.headers['x-ratelimit-remaining']).trim()==='0'));response.destroy();throw fail(limited?'api_rate_limited':'network_error');}
  return {headers:response.headers,body:response};
 }
 export function createElectronReleaseRequest(fetch){
- return async function request(url,{accept='application/octet-stream',timeout=60000,totalTimeout=60*60*1000,deadline=Date.now()+totalTimeout}={},redirects=0){
+ return async function request(url,{accept='application/octet-stream',timeout=60000,totalTimeout=60*60*1000,deadline=Date.now()+totalTimeout,apiRequest=url===RELEASE_API}={},redirects=0){
   safeHttps(url);if(redirects>5||Date.now()>=deadline)throw fail('network_error');
   const control=new AbortController();
   const total=setTimeout(()=>control.abort(),Math.max(1,deadline-Date.now()));
@@ -54,9 +55,9 @@ export function createElectronReleaseRequest(fetch){
    if([301,302,303,307,308].includes(response.status)){
     const next=response.headers.get('location');await response.body?.cancel().catch(()=>{});clearTimeout(total);control.abort();
     if(typeof next!=='string')throw fail('network_error');
-    return request(new URL(next,url).href,{accept,timeout,totalTimeout,deadline},redirects+1);
+    return request(new URL(next,url).href,{accept,timeout,totalTimeout,deadline,apiRequest},redirects+1);
    }
-   if(response.status!==200||!response.body)throw fail('network_error');
+   if(response.status!==200||!response.body){await response.body?.cancel().catch(()=>{});throw fail(apiRequest&&(response.status===429||(response.status===403&&response.headers.get('x-ratelimit-remaining')?.trim()==='0'))?'api_rate_limited':'network_error');}
    const source=Readable.fromWeb(response.body);
    const reset=()=>{clearTimeout(idle);idle=setTimeout(()=>control.abort(),timeout);};
    const body=Readable.from((async function*(){try{reset();for await(const part of source){reset();yield part;}}finally{clearTimeout(idle);clearTimeout(total);control.abort();source.destroy();}})());
@@ -102,6 +103,35 @@ export function selectRelease(releases,currentVersion){
  if(!digest&&!sidecar)throw fail('unverified_release');
  return {version,tag:release.tag_name,name,size:file.size,url:file.browser_download_url,sha256:digest,metadata:{url:metadata.browser_download_url,size:metadata.size},sidecar:sidecar&&{url:sidecar.browser_download_url,size:sidecar.size}};
 }
+
+// Discovery only: release HTML/content is never interpreted or trusted as commands.
+export function selectAtomRelease(raw,currentVersion){
+ const text=raw.toString('utf8'),current=parsedVersion(currentVersion);
+ if(!current||text.length>1024*1024||/<!|<\?(?!xml\s)/i.test(text))throw fail('invalid_release');
+ const root=/^\s*(?:<\?xml[^?]*\?>\s*)?<feed\s+([^>]*)>([\s\S]*)<\/feed>\s*$/.exec(text);
+ if(!root||!/(?:^|\s)xmlns="http:\/\/www\.w3\.org\/2005\/Atom"(?:\s|$)/.test(root[1]))throw fail('invalid_release');
+ const body=root[2],head=body.split('<entry>')[0],ids=[...head.matchAll(/<id>([^<]*)<\/id>/g)];
+ if(ids.length!==1||ids[0][1]!=='tag:github.com,2008:https://github.com/GSXTY/Somnus-Releases/releases')throw fail('invalid_release');
+ const entries=[...body.matchAll(/<entry>([\s\S]*?)<\/entry>/g)];
+ if(entries.length>100||(body.match(/<\/?entry\b/g)||[]).length!==entries.length*2)throw fail('invalid_release');
+ let best=null;const seen=new Set();
+ for(const [,entry] of entries){
+  const ids=[...entry.matchAll(/<id>([^<]*)<\/id>/g)];
+  const match=ids.length===1&&/^tag:github\.com,2008:Repository\/1458474107\/(v[^<]+)$/.exec(ids[0][1]);
+  const tag=match?.[1],version=tag?.slice(1),parsed=parsedVersion(version);
+  if(!parsed||seen.has(tag))throw fail('invalid_release');seen.add(tag);
+  const links=[...entry.matchAll(/<link\s+([^<>]*)\/>/g)].map(([,attrs])=>{
+   const pairs=[...attrs.matchAll(/([a-z]+)="([^"<>]*)"/g)],out={};
+   if(pairs.map(m=>m[0]).join('')!==attrs.replace(/\s/g,'')||pairs.some(m=>Object.hasOwn(out,m[1])?true:!(out[m[1]]=m[2])))throw fail('invalid_release');return out;
+  }).filter(link=>link.rel==='alternate');
+  if(links.length!==1||links[0].type!=='text/html'||links[0].href!=='https://github.com/GSXTY/Somnus-Releases/releases/tag/'+tag)throw fail('invalid_release');
+  if((current[3]===Infinity&&Number.isFinite(parsed[3]))||compare(parsed,current)<=0)continue;
+  if(!best||compare(parsed,best.parsed)>0)best={tag,version,parsed};
+ }
+ if(best&&compare(best.parsed,parsedVersion('0.3.0-beta.10'))<0)throw fail('release_not_ready');
+ return {release:best,count:entries.length};
+}
+
 export function checksumText(raw,filename){
  const text=raw.toString('utf8').trim();if(/^[a-fA-F0-9]{64}$/.test(text))return text.toLowerCase();
  const match=/^([a-fA-F0-9]{64})[ \t]+[*]?([^\r\n]+)$/.exec(text);
@@ -168,33 +198,49 @@ export function spawnVerifiedInstaller(file,pid=process.pid){
    {shell:false,windowsHide:true,timeout:120000,maxBuffer:16384},error=>error?reject(fail('install_failed')):resolveLaunch());
  });
 }
-export function createInternalBetaUpdater({currentVersion,cacheDir,request=openReleaseStream,onState=()=>{},launch=spawnVerifiedInstaller,mark=markInternetFile,quit=()=>{}}){
- let state={phase:'idle',currentVersion},release=null,cached=null,busy=false;
+export function createInternalBetaUpdater({currentVersion,cacheDir,request=openReleaseStream,onState=()=>{},launch=spawnVerifiedInstaller,mark=markInternetFile,quit=()=>{},now=Date.now}){
+ let state={phase:'idle',currentVersion},release=null,cached=null,busy=false,checkedAt=null;
  const set=(phase,extra={})=>{state={phase,currentVersion,...extra};try{onState({...state});}catch{}return state;};
  const errorState=error=>set('error',{code:error instanceof UpdateError?error.code:'update_failed'});
  return {
   getState:()=>({...state}),
   async check(){
-   if(busy||state.phase==='downloaded'||state.phase==='installing')return {...state};busy=true;set('checking');
+   if(busy||state.phase==='downloaded'||state.phase==='installing')return {...state};
+   if(checkedAt!==null&&now()>=checkedAt&&now()-checkedAt<300000&&['available','current','no-release'].includes(state.phase))return {...state};
+   busy=true;checkedAt=null;set('checking');
    try{
-    const response=await request(RELEASE_API,{accept:'application/vnd.github+json',timeout:15000,totalTimeout:20000});
-    const releases=JSON.parse((await boundedBytes(response,1024*1024)).toString('utf8'));
-    release=selectRelease(releases,currentVersion);cached=null;
-    if(!release)return set(releases.length?'current':'no-release');
-    const metadata=await boundedBytes(await request(release.metadata.url,{timeout:15000,totalTimeout:20000}),16384);
+    let releases,atom;
+    try{const response=await request(RELEASE_API,{accept:'application/vnd.github+json',timeout:15000,totalTimeout:20000});
+     releases=JSON.parse((await boundedBytes(response,1024*1024)).toString('utf8'));
+    }catch(error){
+     if(!(error instanceof UpdateError)||error.code!=='api_rate_limited')throw error;
+     try{atom=selectAtomRelease(await boundedBytes(await request(RELEASE_ATOM,{accept:'application/atom+xml',timeout:15000,totalTimeout:20000}),1024*1024),currentVersion);}
+     catch(fallback){throw fallback instanceof UpdateError&&fallback.code==='network_error'?fail('api_rate_limited'):fallback;}
+    }
+    cached=null;
+    if(atom){
+     if(!atom.release){checkedAt=now();return set(atom.count?'current':'no-release');}
+     const {version,tag}=atom.release,name='Somnus-Setup-'+version+'-windows-x64.exe';
+     const metadataUrl=assetUrl(tag,'Somnus-Update-'+version+'-windows-x64.json');
+     const bytes=await boundedBytes(await request(metadataUrl,{timeout:15000,totalTimeout:20000}),16384);
+     let manifest;try{manifest=JSON.parse(bytes.toString('utf8'));}catch{throw fail('release_not_ready');}
+     const size=manifest?.installer?.size;if(!Number.isSafeInteger(size)||size<1||size>MAX_INSTALLER_BYTES)throw fail('invalid_release');
+     release={version,tag,name,size,url:assetUrl(tag,name),sha256:null,metadata:{url:metadataUrl,size:bytes.length},sidecar:{url:assetUrl(tag,name+'.sha256'),size:null},manifestBytes:bytes};
+    }else{release=selectRelease(releases,currentVersion);if(!release){checkedAt=now();return set(releases.length?'current':'no-release');}}
+    const metadata=release.manifestBytes??await boundedBytes(await request(release.metadata.url,{timeout:15000,totalTimeout:20000}),16384);
     if(metadata.length!==release.metadata.size)throw fail('invalid_release');
     const manifestHash=validateInstallManifest(metadata,release);
     if(release.sha256&&release.sha256!==manifestHash)throw fail('checksum_mismatch');
     if(release.sidecar){
      const sidecar=await boundedBytes(await request(release.sidecar.url,{timeout:15000,totalTimeout:20000}),4096);
-     if(sidecar.length!==release.sidecar.size)throw fail('unverified_release');
+     if(release.sidecar.size!==null&&sidecar.length!==release.sidecar.size)throw fail('unverified_release');
      const checksum=checksumText(sidecar,release.name);
      if(release.sha256&&release.sha256!==checksum)throw fail('checksum_mismatch');
      if(checksum!==manifestHash)throw fail('checksum_mismatch');
      release.sha256=checksum;
     }
     release.sha256=manifestHash;
-    return set('available',{version:release.version,size:release.size});
+    checkedAt=now();return set('available',{version:release.version,size:release.size});
    }catch(error){release=null;return errorState(error);}
    finally{busy=false;}
   },

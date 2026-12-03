@@ -1,7 +1,7 @@
 import {join} from 'node:path';
 import {createInternalBetaUpdater} from './internal-beta-updater.mjs';
 
-const ERRORS={
+const ERRORS={api_rate_limited:'\u0047itHub \u66f4\u65b0\u63a5\u53e3\u6682\u65f6\u9650\u6d41\uff0c\u5b98\u65b9\u540e\u5907\u68c0\u67e5\u672a\u5b8c\u6210\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002',
  windows_security_unavailable:'\u65e0\u6cd5\u4fdd\u7559 Windows \u4e0b\u8f7d\u5b89\u5168\u6807\u8bb0\uff0c\u5df2\u963b\u6b62\u542f\u52a8\u5b89\u88c5\u3002',
  network_error:'无法连接 GitHub 更新服务，请稍后重试。',
  invalid_release:'更新服务返回的信息不完整，未下载或安装任何程序。',
