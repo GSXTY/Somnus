@@ -39,6 +39,7 @@ jobs:
           $lock = Get-Content -LiteralPath desktop/dsh_next/source-lock.json -Raw | ConvertFrom-Json
           "SOMNUS_DEV_STORAGE=$storage" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "SOMNUS_SOURCE_REPORT=$(Join-Path $storage ('s/' + $lock.commit.Substring(0,12) + '/somnus-source-build.json'))" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "SOMNUS_PUBLIC_DEVTOOLS=$(Join-Path $storage ('s/' + $lock.commit.Substring(0,12) + '/packages/experimental/inspector/lib/devtools'))" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "SOMNUS_BETA_STAGE=$(Join-Path $env:RUNNER_TEMP 'beta-clean')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "SOMNUS_BETA_OUTPUT=$(Join-Path $env:RUNNER_TEMP 'beta-installer')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: Install pinned product build dependencies
@@ -120,3 +121,15 @@ jobs:
             ${{ env.SOMNUS_BETA_OUTPUT }}/build-command.json
             ${{ env.SOMNUS_SOURCE_REPORT }}
           if-no-files-found: ignore
+      # These are generated solely from the locked public Chromium npm sources.
+      # Keep the exact bytes for review when their hash-bound lint exception changes.
+      - name: Preserve public DevTools lint review inputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-public-devtools-lint-review
+          path: |
+            ${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/resource-manifest.json
+            ${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/chunks/issues_manager-*.js
+          if-no-files-found: ignore
+
