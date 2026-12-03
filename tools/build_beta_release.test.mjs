@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import test from 'node:test';
 import {allowedRuntimePath,forbiddenPath,lintText,lintPayloadText,releaseNames,updateMetadata,MAX_INSTALLER_BYTES,
-  inventory,stageRuntime,verifyStaged,sha,assertIndependent,validatePublicLintPolicy} from './build_beta_release.mjs';
+  inventory,stageRuntime,verifyStaged,sha,assertIndependent,validatePublicLintPolicy,readPrepackagedElectronVersion} from './build_beta_release.mjs';
 import {readArchive} from '../desktop/dsh_next/release-preview.mjs';
 
 const version='0.3.0-beta.10';
@@ -219,5 +219,19 @@ test('cloud public DevTools byte fixtures match exact exceptions and remain scop
     await assertReviewedBytes(qualified,entry,await readFile(fixture));checked++;
   }
   assert.ok(checked>=3);
+});
+
+
+test('prepackaged shell version is read from hash-bound runtime metadata rather than a developer Electron dependency',async t=>{
+  const f=await fixture(t);
+  await put(f.source,'version','44.7.0\n');
+  const provenance={files:{version:await sha(join(f.source,'version'))}};
+  assert.equal(await readPrepackagedElectronVersion(f.source,provenance),'44.7.0');
+  await put(f.source,'version','45.3.2');
+  await assert.rejects(readPrepackagedElectronVersion(f.source,provenance),/differs/);
+  for(const version of ['44.7.0 --publish always','44.07.0','44.7','44.7.0\nmalformed']){
+    await put(f.source,'version',version);
+    await assert.rejects(readPrepackagedElectronVersion(f.source,{files:{version:await sha(join(f.source,'version'))}}),/Invalid/);
+  }
 });
 
