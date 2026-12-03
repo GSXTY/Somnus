@@ -142,7 +142,7 @@ test('reviewed public DevTools exception is hash-bound and never suppresses anot
 });
 
 
-test('CI lint review artifact contains only the public DevTools manifest and issue-manager chunks',async()=>{
+test('CI lint review artifact contains only the manifest and three reviewed public DevTools script families',async()=>{
   const workflow=await readFile(new URL('../.github/workflows/beta-installer.yml',import.meta.url),'utf8');
   const review=workflow.slice(workflow.indexOf('      - name: Preserve public DevTools lint review inputs'));
   assert.ok(review.includes('if: always()'));
@@ -151,6 +151,8 @@ test('CI lint review artifact contains only the public DevTools manifest and iss
   assert.deepEqual(paths,[
     '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/resource-manifest.json',
     '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/chunks/issues_manager-*.js',
+    '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/chunks/legacy-*.js',
+    '${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/entrypoints/lighthouse_worker/lighthouse_worker.js',
   ]);
   assert.ok(workflow.includes('/packages/experimental/inspector/lib/devtools'));
   assert.ok(!review.includes('app.asar'));
@@ -168,6 +170,8 @@ test('PR source compilation automatically preserves the same bounded public lint
   assert.deepEqual(paths,[
     '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/resource-manifest.json',
     '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/chunks/issues_manager-*.js',
+    '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/chunks/legacy-*.js',
+    '${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/entrypoints/lighthouse_worker/lighthouse_worker.js',
   ]);
   assert.ok(!review.includes('app.asar'));
 });
