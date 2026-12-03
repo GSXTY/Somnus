@@ -43,6 +43,4 @@ test('removed task panel has no floating CSS or production shell-overlay registr
   const css=readFileSync(new URL('./task-notifications.css',import.meta.url),'utf8');
   assert.ok(!source.includes('shell.overlay'));assert.ok(!source.includes('TaskAttentionPanel'));
   assert.ok(!css.includes('position:fixed'));assert.ok(!css.includes('somnus-task-trigger'));
-  const preview=readFileSync(new URL('../../../tools/login-review/ReviewApp.tsx',import.meta.url),'utf8');
-  assert.ok(!preview.includes('TaskAttentionPanel'));
 });

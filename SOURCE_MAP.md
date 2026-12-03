@@ -1,53 +1,29 @@
-# SomnusNext 源码导航
+# 源码地图
 
-打开根目录 `Somnus-Source.code-workspace` 可编辑完整源码。启动、构建和独立配置说明见 [README.md](README.md)。工作前读取 [AGENTS.md](AGENTS.md)，跨模块变更先约定所有权。
+当前桌面入口为 `desktop/dsh_next/host/standalone-main.mjs`，承载 DSH Next 和 Somnus Python 后端。`launcher.py` 与旧浏览器 UI 保留为兼容入口。
 
-当前 Next 桌面入口由 `desktop/dsh_next/host/standalone-main.mjs` 实现，界面覆盖层在 `desktop/dsh_next/client/`；`page_design/frontend` 提供工作台和配置页。不能仅修改旧版聊天选择器就认为 Next 桌面已更新。
-
-| 目录 | 负责内容 |
+| 路径 | 职责 |
 | --- | --- |
-| `page_design/frontend/src/app` | 应用布局、侧栏、导航、主题与全局样式 |
-| `page_design/frontend/src/chat` | 聊天、输入框、群聊、会话管理、文件审阅、右侧文件与终端 |
-| `page_design/frontend/src/runtime` | 子会话、Agent 运行状态、轨迹与运行时桥接 |
-| `page_design/frontend/src/configuration` | 配置中心、Provider、权限和应用设置 |
-| `page_design/frontend/src/dashboard` | 主页、数据指标、SQL 查询 |
-| `page_design/frontend/src/documents` | 个人与共享文档库、文档选择与导入 |
-| `page_design/frontend/src/plugins` | 插件市场、管理、MCP、Skill 与界面扩展 |
-| `page_design/frontend/src/analysis` | 分析、图表、深度分析和工具入口 |
-| `page_design/frontend/src/shared` | 公共类型、API、格式化、Markdown 与剪贴板工具 |
-| `page_design/frontend/src/assets`、`agent-icons` | 图片与 Agent 图标 |
-| `page_design/frontend/src/main.tsx` | 唯一前端启动入口 |
-| `electron` | 桌面窗口、托盘、原生接口、ACP 与 DSH 宿主 |
-| `ai_assistant`、`agent_core` | Agent 服务、会话持久化、任务与数据查询后端 |
-| `plugins-ui/tools/waveform-detector`、`server/expert_runs.py` | 原生波形面板、外置 Detector V31 任务、正式审核结果与报告 |
-| `data_gateway` | 公司数据网关 |
-| `plugins`、`skills` | 仓库内插件与 Skill 内容；不同于插件管理页面 |
-| `tests`、`page_design/frontend/tests` | 后端/集成验收与前端回归测试 |
-| `tools` | 开发、诊断与验收脚本 |
+| `desktop/dsh_next/host/` | 原生进程、登录门禁、本机 API 桥、托盘及更新 |
+| `desktop/dsh_next/client/` | DSH UI 槽位、导航与原生工作台集成 |
+| `page_design/frontend/src/` | 共享 React 组件、独立登录页及嵌入网页 UI |
+| `plugins-ui/` | 运营总览、团队反馈、文档及分析等默认插件，各包独立构建 |
+| `server/` | 本机 API、账号连接、SQL 路由与桌面登录 |
+| `ai_assistant/`、`agent_core/` | 会话、工具与聚合分析 |
+| `data_gateway/` | 可选 Linux 账号、SQL、反馈及服务器 AI 服务 |
+| `event_detection/`、`server_detection/` | 波形查看、分析/MCP 与现有兼容接口 |
+| `page_design/dashboard.*`、`page_design/events.css` | 波形共享样式及旧仪表盘兼容资源，仍有导入或打包依赖 |
+| `electron/` | 共用 Electron 工具、品牌资源、打包及旧 ACP 兼容逻辑 |
+| `vendor/dsh-next/` | 固定上游子模块；Somnus 改动由 `desktop/dsh_next/source-*.mjs` 应用 |
+| `plugins/`、`skills/`、`mcp_connectors/` | 工具与技能集成 |
+| `tests/` 及各包本地测试 | 回归测试及必要合成样本 |
+| `tools/` | 源码检查、构建、部署升级与有界验收工具 |
+| `storage/gateway-linux/` | 纳入版本控制的 Linux 部署模板和升级说明，不是个人数据目录 |
 
-## 桌面与构建
+## 构建边界
 
-- `desktop/dsh_next/host/`：Next 启动、配置档案、原生 Host 和 ACP 服务。
-- `desktop/dsh_next/client/`：实际 Next 界面覆盖层及模型选择窗口。
-- `desktop/dsh_next/upstream/`：本项目固定上游构建输入与 SHA-256 清单。
-- `electron/`：工作台共享宿主、预加载、ACP、工作区、文件和终端等模块，仍由 Next 使用。
-- `tools/rebuild_next.py`：从本项目固定基线重建覆盖层、同步本机 `app`；加 `--frontend` 更新工作台页面。
+`page_design/frontend` 构建共享网页，不是完整 DSH 原生客户端。原生 UI 来自 `desktop/dsh_next/client`，插件也有独立构建。单独运行 Vite 不会更新全部插件或已安装 ASAR。
 
-## 生成资源与数据
+先看 [README](README.md)、[源码检查 CI](.github/workflows/ci.yml)、[源码编译 CI](.github/workflows/source-build.yml)和[源码构建说明](docs/SOURCE_BUILD.md)。`tools/rebuild_next.py` 是本机资源更新工具，操作已安装应用前先阅读参数。
 
-`app/` 是唯一的本机可运行目录，`启动 SomnusNext.cmd` 指向 `app/Somnus.exe`。`page_design/web` 是工作台构建资源，不直接编辑。`node_modules` 等是锁定依赖，不随意清理。真实 CSV/EDF、事件标记、人工复核、历史批次和用户配置属于数据与证据，不作为页面重构的清理对象。
-
-开发缓存和备份默认由路径工具放到同级 `SomnusNext-Storage`；`.git` 正式 gitfile 仍引用已有外置 Git 历史，尚未迁移。见 [开发存储说明](docs/DEVELOPMENT_STORAGE.md)。不要递归跟随目录链接检索依赖或运行产物。
-
-## 验证
-
-先运行 `python -B tools/rebuild_next.py --check` 验证本地构建输入。前端在 `page_design/frontend` 中运行类型检查及对应测试。菜单/宿主测试位于 `desktop/dsh_next/client`、`desktop/dsh_next/host` 与 `electron`。程序资源更改后需构建同步，Python 后端更改还需重新冻结。
-
-历史源码移动映射保留在 [SOURCE_FILE_MOVES.json](docs/SOURCE_FILE_MOVES.json)。清理清单见 [PROJECT_CLEANUP.json](docs/PROJECT_CLEANUP.json)。
-
-
-## 源码基线与协作
-
-当前源码根目录是 `D:\VVFLY\SomnusNext`；`app/` 是现有运行程序。桌面原生主页、文档、工具入口在 `desktop/dsh_next/client`，共享页面在 `page_design/frontend/src`。开发遵循 [分支与 PR 流程](CONTRIBUTING.md)，打包见 [构建与发布](docs/BUILD_AND_RELEASE.md)。
-
-完整上游源码在 `vendor/dsh-next/`：桌面实现为 `apps/desktop/src`，桌面 Host 为 `apps/desktop-host`，界面插件为 `packages/client`，运行时与工具为其他 `packages` 分组。该目录是固定提交的 Git 子模块；Somnus 的源码适配和构建入口在 `desktop/dsh_next/source-*.mjs`，详见 [完整源码开发](docs/SOURCE_BUILD.md)。
+生成的 `app/`、`page_design/web/`、依赖和缓存被忽略。个人配置、证书、模型密钥、原始文档和 SQLite 数据库不得提交。正常 clone 使用标准 Git；独立元数据修复工具只适用于历史本地 checkout。
