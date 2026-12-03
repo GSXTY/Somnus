@@ -9,10 +9,11 @@ import io
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.request import Request, urlopen
 from unittest.mock import patch
 from ai_assistant.service import AssistantService, Config, AssistantError
-from ai_assistant.http import handle_http
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from ai_assistant.asgi import create_router
 from ai_assistant.images import validate_images
 
 
@@ -458,42 +459,31 @@ class AssistantTests(unittest.TestCase):
             usage = self.run_turn()[-1][1]['message']['reply_meta']['usage']
         self.assertEqual(usage, dict(input_tokens=101, output_tokens=13, partial=True))
 
-    def test_http_adapter(self):
-        service = self.service
-        class Host(BaseHTTPRequestHandler):
-            def log_message(self, *_): pass
-            def send(self, value, status=200):
-                raw = json.dumps(value).encode()
-                self.send_response(status)
-                self.send_header('Content-Length', str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
-            def do_GET(self): handle_http(self, service)
-            def do_POST(self): handle_http(self, service)
-        host = ThreadingHTTPServer(('127.0.0.1', 0), Host)
-        threading.Thread(target=host.serve_forever, daemon=True).start()
-        try:
-            base = f'http://127.0.0.1:{host.server_port}/api/assistant'
-            with urlopen(base+'/status') as response:
-                self.assertFalse(json.load(response)['database_connected'])
-            request = Request(base+f'/conversations/{self.cid}/messages', json.dumps({'content':'test'}).encode(), {'Content-Type':'application/json'})
-            with urlopen(request) as response:
-                output = response.read().decode()
-            self.assertIn('event: done', output)
-            self.assertIn('你好', output)
+    def test_asgi_adapter(self):
+        app = FastAPI()
+        app.state.assistant_service = self.service
+        app.state.session_mode = 'shared'
+        app.include_router(create_router())
+        with TestClient(app) as client:
+            base = '/api/assistant'
+            response = client.get(base + '/status')
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(response.json()['database_connected'])
+            response = client.post(base + f'/conversations/{self.cid}/messages', json={'content': 'test'})
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('event: done', response.text)
+            self.assertIn('你好', response.text)
             self.assertFalse(self.service.active)
-            service.config.vision_enabled=True
-            body = dict(content='',attachments=[self.image_attachment()])
-            request = Request(base+f'/conversations/{self.cid}/messages',json.dumps(body).encode(),{'Content-Type':'application/json'})
-            with urlopen(request) as response:
-                self.assertIn('event: done',response.read().decode())
-            request = Request(base+f'/conversations/{self.cid}/delete',b'{}',{'Content-Type':'application/json'})
-            with urlopen(request) as response:
-                self.assertTrue(json.load(response)['deleted'])
-            with self.assertRaises(AssistantError): service.get(self.cid)
-        finally:
-            host.shutdown()
-            host.server_close()
+            self.service.config.vision_enabled = True
+            response = client.post(base + f'/conversations/{self.cid}/messages',
+                                   json={'content': '', 'attachments': [self.image_attachment()]})
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('event: done', response.text)
+            response = client.post(base + f'/conversations/{self.cid}/delete', json={})
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.json()['deleted'])
+            with self.assertRaises(AssistantError):
+                self.service.get(self.cid)
 
 
 if __name__ == '__main__': unittest.main()

@@ -35,7 +35,6 @@
 ## 文件归属
 
 - 页面 agent：page_design/ 下总览 HTML/JS/CSS、页面测试 tests/test_user_dashboard.cjs；保持现有本地 Bootstrap 资源和事件页面样式资源。
-- 检测 agent：仅 event_detection/index.html 的模块定位/目标提示（保留 ID）、event_detection/README.md、docs/EVENT_DETECTION_MODULE.md；不调整算法，不改 viewer.py/viewer.js，不改 page_design/。
-- 主 agent：agent_core/ 数据层、event_detection/viewer.py 的 HTTP 集成、根目录启动/打包、tests/test_dashboard.py 与运营统计测试、总体设计文档。
+- 主 agent：agent_core/ 数据层、server/app.py 与 data_gateway/app.py 的 HTTP 集成、根目录启动/打包、tests/test_dashboard.py 与运营统计测试、总体设计文档。
 
 所有 agent 均须保留现有用户改动，不覆盖其他 agent 的文件。数据库未定不安装数据库驱动，不添加真实连接凭据。

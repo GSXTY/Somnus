@@ -1,4 +1,19 @@
-# 局域网数据网关
+# 业务网关配置与权限
+
+当前 Linux 部署源码和兼容范围见 [deploy/gateway-linux/README.md](../deploy/gateway-linux/README.md)。当前完整包通过该目录的 `prepare.py` 在源码外生成；历史升级模板保留用于审查既有安装，不按旧版本顺序重新打包今天的源码。账号库、反馈库、TLS 与私有环境由服务器管理员维护，不能放进 Git 或客户端。
+
+## 当前账号接入
+
+服务器通过 `DATA_AGENT_GATEWAY_ACCOUNTS_DB` 指定独立账号库，初始化管理员必须使用服务器的交互式管理入口。成员通过个人会话访问授权能力；默认并不自动开放 SQL 或运营总览。明确配置 `DATA_AGENT_GATEWAY_ACCOUNT_SQL_ROLES` 才开启对应账号角色的只读 SQL，`DATA_AGENT_GATEWAY_ACCOUNT_DASHBOARD_ENABLED=1` 开启聚合总览；仍受只读查询守卫和表白名单约束。不能通过客户端开关授予服务器权限。
+
+原始反馈与图片仅提交者或管理员读取，负责人权限不包含原文；撤回后的公开列表、搜索、统计和周报展示排除撤回内容。历史规则报告保持原字节，公开投影按当前可见性过滤。
+
+反馈 AI 与每周 AI 配置和费用边界见 [反馈 AI](FEEDBACK_AI_QUICKSTART.md) 和 [周报 AI](WEEKLY_FEEDBACK_AI_QUICKSTART.md)。前者仅返回待审核草稿；后者仅用公开摘要与规则计数。服务器模型密钥不下发客户端。
+
+## 兼容的局域网网关
+
+下面的 Windows/legacy token 管理说明仅用于已有部署兼容，不是当前 Somnus 个人账号登录步骤。不要以共享令牌替代个人账号或自动授予普通成员 DeepAnalysis/用量管理能力。
+
 
 同事可以在 Somnus 中通过 HTTPS 连接同一 Wi-Fi 网络中的 Windows 网关，读取数据看板和已批准的数据表。数据库和模型连接配置留在网关主机。以后把网关、配置和证书迁到独立服务器，再修改客户端地址即可。
 
@@ -85,4 +100,3 @@ DATA_AGENT_GATEWAY_USAGE_DB=gateway-usage.sqlite3
 - 从项目根目录重新运行 `.\tools\start_data_gateway.ps1 -Config 'C:\DataAgentGateway\gateway.env'`。用浏览器打开配置的 HTTPS 网关地址加 `/admin`，输入用户名 `admin` 和管理员密码。网关部署时使用的证书需在浏览器端受信任。
 - 新版 Windows 桌面应用配置远程网关后，启动时和每隔一分钟报告运行状态。150 秒内有心跳显示「近期在线」。旧版客户端调用网关数据接口时同样会留下使用次数和时间，最近 15 分钟内有请求显示「最近访问」。本地模式的使用不经过网关。
 - 如需撤销访问，请从主机配置的普通访问令牌、深度分析令牌和用户备注中一并移除对应配置，然后重启网关。
-

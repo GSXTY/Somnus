@@ -10,6 +10,14 @@ import build_electron
 
 
 class BackendBuildReceiptTests(unittest.TestCase):
+    def test_relocated_platform_builders_keep_the_repository_root(self):
+        from tools.build import build_macos, build_windows
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(build_electron.ROOT, root)
+        self.assertEqual(build_macos.ROOT, root)
+        self.assertEqual(build_windows.ROOT, root)
+        self.assertIs(build_electron.copy_notices, build_macos.copy_notices)
+
     def test_success_records_the_source_version_and_failure_invalidates_an_old_receipt(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

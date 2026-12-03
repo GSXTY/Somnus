@@ -32,7 +32,6 @@ uvicorn server.app:create_app --factory --host 127.0.0.1 --port 8765 --workers 1
 
 旧浏览器页面 `/events` 与 `/index.html` 返回 HTTP 410。旧波形接口、研究批处理程序和呼吸检测 MCP 已退役。原始录制、历史批次、人工标注和 Detector 正式报告保存在原位置。
 
-旧模块、批处理入口和专有回归可按原文件路径从本机 Git 提交 `dda484519cb97d84cdd2884ccbb7fe3b3a19e308` 读取。退役时的源码快照为 `legacy-source-20261201.zip`，SHA-256 为 `a3b8bdce9d26030338ed3218b1c308c0a3d79c797dbba72daa9d669c49da6fb0`。
 
 ## 独立深度分析试用
 

@@ -221,8 +221,8 @@ class FeedbackAIDeploymentTests(unittest.TestCase):
     def test_known_nginx_plan_is_exact_idempotent_and_tls_preserved(self):
         from tools.upgrade_feedback_ai import nginx_plan
         root = Path(__file__).resolve().parents[1]
-        site = (root/'storage/gateway-linux/dashboard-v1/app/nginx-dashboard-site.conf').read_text()
-        upstream = (root/'storage/gateway-linux/dashboard-v1/app/nginx-feedback-upstream.conf').read_text()
+        site = (root/'deploy/gateway-linux/dashboard-v1/templates/nginx-dashboard-site.conf').read_text()
+        upstream = (root/'deploy/gateway-linux/feedback/templates/nginx-feedback-upstream.conf').read_text()
         result, snippet = nginx_plan(site, upstream)
         self.assertEqual(result.count('location = /api/feedback/ai/'), 3)
         self.assertIn('client_max_body_size 12m;\n', snippet)
@@ -244,6 +244,7 @@ class FeedbackAIDeploymentTests(unittest.TestCase):
             def install_without_windows_hardlink(source, destination):
                 with open(destination, 'xb') as handle:
                     handle.write(Path(source).read_bytes())
+                Path(destination).chmod(0o600)
             # Managed Windows disallows hardlinks; Linux production uses atomic link.
             with redirect_stdout(stream), patch('tools.configure_feedback_ai.os.link', side_effect=install_without_windows_hardlink):
                 self.assertEqual(main(['--config',str(target),'--initialize-disabled']),0)

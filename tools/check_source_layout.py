@@ -7,12 +7,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def check():
     errors = []
-    manifest = json.loads((ROOT / "docs/SOURCE_FILE_MOVES.json").read_text(encoding="utf-8"))
+    manifest = json.loads((ROOT / "tools/source-layout.json").read_text(encoding="utf-8"))
     for old, new in manifest["moves"].items():
         if not (ROOT / new).is_file():
             errors.append(f"Missing relocated source: {new}")
         if (ROOT / old).is_file():
             errors.append(f"Duplicate old flat source: {old}")
+    for retired in manifest.get("retired", []):
+        if (ROOT / retired).exists():
+            errors.append(f"Retired entry point reintroduced: {retired}")
     src = ROOT / "page_design/frontend/src"
     for source in src.rglob("*"):
         if source.suffix not in (".ts", ".tsx", ".mjs", ".js", ".css"):

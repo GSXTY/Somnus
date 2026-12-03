@@ -10,7 +10,7 @@ import sys
 
 from app_version import APP_VERSION
 from storage_paths import artifact_path
-from build_macos import copy_notices
+from tools.build.build_macos import copy_notices
 
 
 ROOT = Path(__file__).resolve().parent

@@ -2,7 +2,7 @@
  * 工具插件入口：波形分析（Detector）。
  *
  * 三件事：注册 main 面板、向 somnusTools 登记卡片、注入样式。
- * 页面由本插件自绘（WavePlot），不嵌入内置波形页，因此不改动 event_detection。
+ * 页面由当前插件独立绘制（WavePlot），任务与证据通过检测 MCP/宿主接口读取。
  */
 import { WaveformDetector, WaveformDetectorBoundary } from './WaveformDetector'
 import detectorCss from './waveform-detector.css'

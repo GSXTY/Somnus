@@ -50,7 +50,7 @@ class AccountDashboardTests(unittest.TestCase):
     def test_all_real_dashboard_sql_templates_pass_guard_with_fake_connection(self):
         from agent_core.workbench import dashboard
         from pathlib import Path
-        tables=tuple((Path(__file__).resolve().parents[1]/'storage/gateway-linux/database-v1/sql-tables.txt').read_text().splitlines())
+        tables=tuple((Path(__file__).resolve().parents[1]/'deploy/gateway-linux/database-v1/templates/sql-tables.txt').read_text().splitlines())
         settings=SqlSettings('mysql://unused',allowed_tables=tables)
         executed=[]
         class Cursor:

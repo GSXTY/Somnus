@@ -170,7 +170,7 @@ class AccountDashboardRoutingTests(unittest.TestCase):
         from agent_core.workbench import dashboard,SHANGHAI
         from agent_core.sql_access import SqlSettings
         root=Path(__file__).resolve().parents[1]
-        tables=tuple((root/'storage/gateway-linux/database-v1/sql-tables.txt').read_text().splitlines())
+        tables=tuple((root/'deploy/gateway-linux/database-v1/templates/sql-tables.txt').read_text().splitlines())
         settings=SqlSettings('mysql://unused',allowed_tables=tables)
         executed=[]
         class Cursor:

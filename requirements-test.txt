@@ -1,2 +1,2 @@
--r requirements.txt
+-r requirements-gateway.txt
 httpx==0.28.1

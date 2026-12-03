@@ -14,6 +14,7 @@ Somnus 基于 DSH Next Desktop，结合 AI 会话、本地文档、只读业务�
 git clone --recurse-submodules https://github.com/GSXTY/Somnus.git
 cd Somnus
 pnpm --dir page_design/frontend install --frozen-lockfile
+python -m pip install -r requirements-test.txt
 python -B tools/source_checks.py
 ```
 
@@ -52,9 +53,11 @@ pnpm --dir page_design/frontend build
 | 默认插件及独立 UI 构建 | `plugins-ui/` |
 | 本机 Python 后端与登录门禁 | `server/`、`ai_assistant/`、`agent_core/` |
 | 可选 Linux 共享服务网关 | `data_gateway/` |
-| 现有波形与 MCP 兼容功能 | `event_detection/`、`server_detection/`、`mcp_launcher.py` |
+| 当前波形与检测工具 | `plugins-ui/tools/waveform-detector/`、`server/expert_runs.py` |
 | 固定上游源码 | `vendor/dsh-next/`（Git 子模块，保留其许可） |
 
-`app/`、生成网页、缓存、用户配置、数据库和安装包是本机构建或运行产物，不应提交。`storage/gateway-linux/` 有意保留部署模板和升级说明；生成安装包和私密配置仍被忽略。
+`app/`、生成网页、缓存、用户配置、数据库和安装包是本机构建或运行产物，不应提交。`deploy/gateway-linux/` 有意保留部署模板和升级说明；生成安装包和私密配置仍被忽略。
+
+非 Electron 的旧 Windows/macOS 构建脚本位于 `tools/build/`，正常桌面构建仍从根目录 `build_electron.py` 开始。诊断启动工具位于 `tools/diagnostics/`。
 
 继续阅读[源码地图](SOURCE_MAP.md)、[文档索引](docs/README.md)和[协作流程](CONTRIBUTING.md)。保留上游与第三方许可，通过分支和 PR 协作，不直接替换同事的已安装应用。

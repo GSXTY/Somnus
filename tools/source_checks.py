@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_FOLDERS = (
-    'agent_core', 'ai_assistant', 'data_gateway', 'deep_analysis', 'desktop', 'dot_relay',
+    'agent_core', 'ai_assistant', 'data_gateway', 'deep_analysis', 'deploy', 'desktop', 'dot_relay',
     'mcp_connectors', 'plugins', 'server', 'tests', 'tools',
 )
 
@@ -33,8 +33,13 @@ def main():
     print(f'Python syntax: {len(files)} source files', flush=True)
     run(sys.executable, '-B', 'tools/check_source_layout.py')
     run(sys.executable, '-B', 'tools/prepare_dsh_source.py', '--check')
-    run(sys.executable, '-B', '-m', 'unittest', 'tests.test_storage_paths', 'tests.test_dsh_source', 'tests.test_backend_build_receipt')
-    run('node', '--test', 'electron/dsh-config-bridge.test.cjs', 'desktop/dsh_next/host/native-api-bridge.test.mjs')
+    run(sys.executable, '-B', '-m', 'unittest', 'tests.test_storage_paths', 'tests.test_dsh_source', 'tests.test_backend_build_receipt', 'tests.test_deployment_sources', 'tests.test_source_layout')
+    run(sys.executable, '-B', '-m', 'unittest', 'tests.test_detection_mcp', 'tests.test_decision_evidence', 'tests.test_expert_rhythm')
+    run('node', '--test', 'electron/dsh-config-bridge.test.cjs', 'electron/desktop-tray.test.cjs',
+        'desktop/dsh_next/host/native-api-bridge.test.mjs', 'desktop/dsh_next/host/desktop-login.test.mjs',
+        'desktop/dsh_next/host/internal-beta-updater.test.mjs', 'desktop/dsh_next/host/task-notifications.test.mjs',
+        'desktop/dsh_next/host/native-host-cookies.test.mjs')
+    run('node', '--test', 'desktop/dsh_next/client/task-windows-only.test.mjs')
     run('node', '--test', 'desktop/dsh_next/source-build.test.mjs', 'desktop/dsh_next/source-overlay.test.mjs')
     tsc = 'page_design/frontend/node_modules/typescript/bin/tsc'
     run('node', tsc, '--noEmit', '--project', 'page_design/frontend/tsconfig.json')
