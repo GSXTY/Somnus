@@ -5,6 +5,8 @@ import {join} from 'node:path';
 import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import test from 'node:test';
+import {createHash} from 'node:crypto';
+import {BUSINESS_DEFAULT_INPUTS} from '../desktop/dsh_next/business-deployment.mjs';
 import {allowedRuntimePath,forbiddenPath,lintText,lintPayloadText,releaseNames,updateMetadata,MAX_INSTALLER_BYTES,
   inventory,stageRuntime,verifyStaged,sha,assertIndependent} from './build_beta_release.mjs';
 import {readArchive} from '../desktop/dsh_next/release-preview.mjs';
@@ -32,6 +34,12 @@ async function fixture(t){
   for(const name of ['locales/en-US.pak','resources/backend/SomnusBackend.exe','resources/backend/_internal/library.dll',
     'resources/runtime/bin/node.cmd','resources/runtime/versions.json','resources/runtime/cli/helper.js',
     'resources/runtime/primary-runtime/runtime.json',...['node','pnpm','python'].map(name=>'resources/runtime/primary-runtime/dependencies/'+name+'/runtime.bin')])await put(source,name);
+  const hashes={};
+  for(const name of BUSINESS_DEFAULT_INPUTS){
+    const bytes=await readFile(new URL('../'+name,import.meta.url));hashes[name]=createHash('sha256').update(bytes).digest('hex');
+    if(name.startsWith('server/deployment/'))await put(source,'resources/backend/_internal/'+name,bytes);
+  }
+  await put(source,'resources/backend/somnus-backend-build.json',JSON.stringify({schemaVersion:1,producer:'SomnusNext PyInstaller',sourceVersion:version,businessDefaultsHashes:hashes}));
   const host=JSON.parse(await readFile(new URL('../electron/runtime/required-host-files.json',import.meta.url),'utf8'));
   for(const name of host.files)await put(source,'resources/somnus/'+name,'module.exports = {}');
   await put(source,'resources/somnus/runtime/required-host-files.json',JSON.stringify(host));
@@ -101,6 +109,18 @@ test('missing product Host files and added secret source text fail before an ins
   await assert.rejects(stageRuntime({source:f.source,output:f.output,version,sourceReport:f.report}),/Secret-lint/);
   const failure=JSON.parse(await readFile(f.output+'.failed.json','utf8'));assert.equal(failure.published,false);assert.ok(!failure.error.includes('B'.repeat(45)));
   assert.throws(()=>assertIndependent(f.source,join(f.source,'copy')),/independent/);
+});
+
+test('release sanitizing rejects a missing, replaced or stale frozen deployment before copying',async t=>{
+  const f=await fixture(t),certificate=join(f.source,'resources/backend/_internal/server/deployment/business-server-v1.pem');
+  const original=await readFile(certificate);await writeFile(certificate,'changed public certificate');
+  await assert.rejects(stageRuntime({source:f.source,output:f.output,version,sourceReport:f.report}),/deployment resource differs/);
+  await rm(certificate);await assert.rejects(stageRuntime({source:f.source,output:f.output,version,sourceReport:f.report}),/ENOENT/);
+  await writeFile(certificate,original);
+  const receipt=join(f.source,'resources/backend/somnus-backend-build.json'),record=JSON.parse(await readFile(receipt,'utf8'));
+  record.businessDefaultsHashes['server/business_defaults.py']='0'.repeat(64);await writeFile(receipt,JSON.stringify(record));
+  await assert.rejects(stageRuntime({source:f.source,output:f.output,version,sourceReport:f.report}),/source receipt differs/);
+  assert.equal(existsSync(f.output),false);
 });
 
 test('NSIS parent wait is numeric, bounded, before file installation and closes its process handle without killing',async()=>{

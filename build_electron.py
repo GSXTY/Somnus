@@ -11,6 +11,7 @@ import sys
 from app_version import APP_VERSION
 from storage_paths import artifact_path
 from tools.build.build_macos import copy_notices
+from server.business_defaults import input_hashes as business_default_input_hashes
 
 
 ROOT = Path(__file__).resolve().parent
@@ -23,14 +24,18 @@ def build_backend():
         raise SystemExit('请先在 page_design/frontend 安装依赖并执行 pnpm build。')
     receipt = BUILD / 'backend' / 'SomnusBackend' / 'somnus-backend-build.json'
     receipt.unlink(missing_ok=True)
+    default_hashes = business_default_input_hashes(ROOT)
     env = {**os.environ, 'PYINSTALLER_CONFIG_DIR': str(BUILD / 'pyinstaller-cache')}
     subprocess.run([
         sys.executable, '-m', 'PyInstaller', '--noconfirm',
         '--distpath', str(BUILD / 'backend'), '--workpath', str(BUILD / 'work'),
         str(ROOT / 'desktop/electron_backend.spec'),
     ], cwd=ROOT, env=env, check=True)
+    if business_default_input_hashes(ROOT) != default_hashes:
+        raise RuntimeError('Business deployment inputs changed during backend freeze')
     receipt.write_text(json.dumps({
         'schemaVersion': 1, 'producer': 'SomnusNext PyInstaller', 'sourceVersion': APP_VERSION,
+        'businessDefaultsHashes': default_hashes,
     }, indent=2) + '\n', encoding='utf-8')
 
 

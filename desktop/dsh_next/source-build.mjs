@@ -166,6 +166,7 @@ export async function inspectBackend(directory, expectedVersion, productRoot = r
   if (receipt.schemaVersion !== 1 || receipt.producer !== 'SomnusNext PyInstaller' || receipt.sourceVersion !== expectedVersion) {
     throw new Error('Backend source-build receipt does not match this Somnus version');
   }
+  await (await import('./business-deployment.mjs')).verifyFrozenBusinessDefaults(backend, {productRoot});
   return backend;
 }
 
@@ -319,10 +320,12 @@ async function main() {
     await recordProgress('somnus-assembly');
     await overlay.applySomnusBuiltOverlay(unpacked, { sourceRoot: workspace, somnusRoot: root });
     await cp(backend, join(unpacked, 'resources/backend'), { recursive: true });
+    const businessDefaultsHashes = await (await import('./business-deployment.mjs')).verifyFrozenBusinessDefaults(join(unpacked, 'resources/backend'));
     await recordProgress('terminal-smoke');
     await smokeSourceTerminal(unpacked, env);
     const report = { ok: true, ...identity, workspace, application: unpacked,
       applicationReady: true, needsPythonBackend: false,
+      businessDefaultsHashes,
       uiAccepted: false, localWorkspace: values['local-workspace'] === true,
       terminalSmoke: true, originalAsarRequired: false, installerCreated: false };
     await writeFile(join(workspace, 'somnus-source-build.json'), JSON.stringify(report, null, 2));
