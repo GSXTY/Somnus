@@ -374,9 +374,7 @@ class AccountSqlRemoteData:
         self._check(snapshot)
         value,token,_,_,_=snapshot
         try:
-            context=ssl.create_default_context()
-            if value.get('certificate_pem'):
-                certificate(value['certificate_pem']);context.load_verify_locations(cadata=value['certificate_pem'])
+            context=self.connection.tls_context(value)
             opener=self.connection.opener(ProxyHandler({}),HTTPSHandler(context=context),NoRedirect())
             request=Request(endpoint(value['url'])+path,data=data,method=method,
                 headers={'Authorization':'Bearer '+token,'Accept':'application/json','Content-Type':'application/json'})
@@ -563,9 +561,7 @@ class AccountDashboardRemoteData(AccountSqlRemoteData):
         snapshot=snapshot or self._snapshot();self._check(snapshot)
         value,token,_,_,_=snapshot
         try:
-            context=ssl.create_default_context()
-            if value.get('certificate_pem'):
-                certificate(value['certificate_pem']);context.load_verify_locations(cadata=value['certificate_pem'])
+            context=self.connection.tls_context(value)
             opener=self.connection.opener(ProxyHandler({}),HTTPSHandler(context=context),NoRedirect())
             request=Request(endpoint(value['url'])+'/api/workbench?'+urlencode(query),method='GET',
                             headers={'Authorization':'Bearer '+token,'Accept':'application/json'})

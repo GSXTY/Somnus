@@ -154,7 +154,8 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
     app.state.business_connection_enabled = local_windows_desktop
     if local_windows_desktop:
         from server.business_connection import BusinessConnection
-        app.state.business_connection = BusinessConnection(folder)
+        from server.business_defaults import BusinessDefaults
+        app.state.business_connection = BusinessConnection(folder, defaults=BusinessDefaults())
         from server.desktop_login import DesktopLogin, DesktopLoginMiddleware
         app.state.desktop_login_gate = DesktopLogin(app.state.business_connection)
         app.add_middleware(DesktopLoginMiddleware, gate=app.state.desktop_login_gate)
