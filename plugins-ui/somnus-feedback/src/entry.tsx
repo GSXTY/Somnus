@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect } from 'react';
+import {registerFeedbackChatCards} from './FeedbackChatDraftCard';
 import { installFeedbackNavigation, type FeedbackPage } from '../../../page_design/frontend/src/feedback/feedbackNavigation';
 import feedbackCss from '../../../page_design/frontend/src/feedback/feedback.css';
+declare const __SOMNUS_LOCAL_FEEDBACK_TEST__:boolean;
+const localDesktopTest=typeof __SOMNUS_LOCAL_FEEDBACK_TEST__!=='undefined'&&__SOMNUS_LOCAL_FEEDBACK_TEST__;
 export { openFeedbackIssues, useFeedbackFilters } from '../../../page_design/frontend/src/feedback/feedbackNavigation';
 
 export const FEEDBACK_PANELS = {
@@ -44,7 +47,9 @@ export function retainFeedbackStyles():()=>void {
 
 function FeedbackPanel({page}:{page:FeedbackPage}) {
   useEffect(retainFeedbackStyles,[]);
-  return <div className="somnus-feedback-plugin"><Suspense fallback={<p role="status">{'\u6b63\u5728\u52a0\u8f7d\u56e2\u961f\u53cd\u9988\u2026'}</p>}>
+  return <div className="somnus-feedback-plugin" style={localDesktopTest?{flexDirection:'column'}:undefined}>
+    {localDesktopTest&&<div role="note" aria-label="反馈模块测试版" style={{padding:'11px 22px',background:'#edf4df',borderBottom:'1px solid #d7e5c6',color:'#547342',fontSize:14,lineHeight:1.7,flexShrink:0}}><strong>反馈模块 · 测试版</strong></div>}
+    <Suspense fallback={<p role="status">{'\u6b63\u5728\u52a0\u8f7d\u56e2\u961f\u53cd\u9988\u2026'}</p>}>
     <Feedback initialPage={page}/>
   </Suspense></div>;
 }
@@ -61,9 +66,10 @@ function Icon({size=20,dashboard=false}:{size?:number;dashboard?:boolean}){
 
 export const inject=['slots'];
 export function apply(ctx:Context):void {
+  ctx.effect(()=>registerFeedbackChatCards(ctx),'somnus-feedback: chat draft review');
   for(const [id,label,order,component] of [
     [FEEDBACK_PANELS.dashboard,'\u53cd\u9988\u603b\u89c8',-29,FeedbackOverview],
-    [FEEDBACK_PANELS.issues,'\u53cd\u9988\u5217\u8868',-28,FeedbackIssues],
+    [FEEDBACK_PANELS.issues,'\u53cd\u9988\u660e\u7ec6',-28,FeedbackIssues],
   ] as const){
     ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},component));
     ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id,order,label:()=>label},

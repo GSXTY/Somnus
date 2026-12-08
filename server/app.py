@@ -362,6 +362,8 @@ def create_app(data_dir=None, initial_file=None, session_mode=None, *, mcp_manag
         app.include_router(create_desktop_login_router(desktop_access.allowed))
         from server.team_feedback import create_router as create_team_feedback_router
         app.include_router(create_team_feedback_router(desktop_access.allowed))
+        from server.app_feedback_proxy import create_router as create_app_feedback_router
+        app.include_router(create_app_feedback_router(desktop_access.allowed))
     from deep_analysis.service import DeepAnalysisService
     from deep_analysis.config import Config as DeepAnalysisConfig
     from deep_analysis.asgi import create_router as create_deep_analysis_router

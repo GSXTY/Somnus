@@ -416,12 +416,16 @@ class BusinessConnection:
         except (ValueError, KeyError):
             return dict(saved=True, authenticated=False, needs_login=True)
 
+    def tls_context(self, value):
+        context = ssl.create_default_context()
+        if value.get('certificate_pem'):
+            certificate(value['certificate_pem'])
+            context.load_verify_locations(cadata=value['certificate_pem'])
+        return context
+
     def _remote_account(self, value, path, *, token=None, body=None):
         try:
-            context = ssl.create_default_context()
-            if value.get('certificate_pem'):
-                certificate(value['certificate_pem'])
-                context.load_verify_locations(cadata=value['certificate_pem'])
+            context = self.tls_context(value)
             headers = {'Accept': 'application/json'}
             if token: headers['Authorization'] = 'Bearer ' + token
             if body is not None: headers['Content-Type'] = 'application/json'
@@ -582,10 +586,7 @@ class BusinessConnection:
         except Exception:
             return dict(online=False, code='secure_storage_unavailable')
         try:
-            context = ssl.create_default_context()
-            if value.get('certificate_pem'):
-                certificate(value['certificate_pem'])
-                context.load_verify_locations(cadata=value['certificate_pem'])
+            context = self.tls_context(value)
             request = UrlRequest(endpoint(value['url']) + '/api/data-gateway/health',
                                  headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}, method='GET')
             opener = self.opener(ProxyHandler({}), HTTPSHandler(context=context), NoRedirect())

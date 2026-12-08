@@ -62,6 +62,13 @@ class FeedbackDesktopTests(unittest.TestCase):
             'expires_at':int(time.time())+3600, 'user':USER})
         self.store._write(value)
         self.client = FeedbackClient(self.store); self.calls = []; self.error = None
+        # This unit isolates transport from the separately tested PR12 bundled
+        # certificate resolver supplied by the integrated BusinessConnection.
+        self.tls_values=[]
+        def tls_context(value):
+            self.tls_values.append(value)
+            return ssl.create_default_context()
+        self.store.tls_context=tls_context
         self.payload = {'issue':dict(ISSUE)}; self.response_headers = {'Content-Type':'application/json'}
         self.during = None; self.response_body = None; self.gate = Gate(); self.last_stream = None
         case = self
@@ -79,7 +86,10 @@ class FeedbackDesktopTests(unittest.TestCase):
                     case.calls.append(request)
                     if case.during: case.during()
                     if case.error: raise case.error
-                    response = Reply(case.response_body if case.response_body is not None else json.dumps(case.payload).encode())
+                    payload=case.payload
+                    if request.full_url.endswith('/overview') and 'issue' in payload:
+                        payload={'version_conflicts_supported':True,'manual_workflow_supported':True}
+                    response = Reply(case.response_body if case.response_body is not None else json.dumps(payload).encode())
                     response.headers = case.response_headers
                     return response
             return Open()
@@ -127,6 +137,7 @@ class FeedbackDesktopTests(unittest.TestCase):
         self.assertEqual(request.get_header('X-somnus-feedback-version'),'3')
         self.assertNotIn('PRIVATE',json.dumps(value)); self.assertNotIn('source_name',value['issue'])
         self.assertNotIn(SESSION,json.dumps(value)); self.assertNotIn(SESSION,self.store.file.read_text())
+        self.assertEqual(self.tls_values[-1]['url'],'https://gateway.example')
 
     def test_ai_fixed_routes_projection_and_explicit_draft_never_create_issue(self):
         self.payload=dict(AI_STATUS,api_key='PRIVATE',active_profile=dict(AI_PROFILE,base_url='PRIVATE'))
@@ -231,20 +242,20 @@ class FeedbackDesktopTests(unittest.TestCase):
     def test_withdraw_route_strict_payload_and_public_dto(self):
         self.payload={'issue':dict(ISSUE,withdrawn=True,withdrawn_at=123,can_withdraw=True,
                                    raw_text='PRIVATE',source_name='PRIVATE')}
-        response,value=self.drive('withdraw',self.request({'withdrawn':True},method='POST'),ISSUE['id'])
+        response,value=self.drive('withdraw',self.request({'withdrawn':True,'expected_version':1},method='POST'),ISSUE['id'])
         self.assertEqual(response.status_code,200)
         self.assertTrue(value['issue']['withdrawn']);self.assertEqual(value['issue']['withdrawn_at'],123)
         self.assertTrue(value['issue']['can_withdraw']);self.assertNotIn('PRIVATE',json.dumps(value))
         self.assertEqual(self.calls[-1].full_url,'https://gateway.example/api/feedback/issues/'+ISSUE['id']+'/withdraw')
         self.assertEqual(self.calls[-1].get_method(),'POST')
-        self.assertEqual(json.loads(self.calls[-1].data),{'withdrawn':True})
+        self.assertEqual(json.loads(self.calls[-1].data),{'withdrawn':True,'expected_version':1})
         for body in ({},None,{'withdrawn':1},{'withdrawn':'false'},{'withdrawn':False,'owner_id':USER['id']}):
             with self.assertRaisesRegex(FeedbackError,'invalid_request'):
                 self.client.call('withdraw',ident=ISSUE['id'],body=body)
-        self.assertEqual(len(self.calls),1)
+        self.assertEqual(len(self.calls),2)
         self.payload={'issue':ISSUE}
         with self.assertRaisesRegex(FeedbackError,'invalid_feedback_response'):
-            self.client.call('withdraw',ident=ISSUE['id'],body={'withdrawn':True})
+            self.client.call('withdraw',ident=ISSUE['id'],body={'withdrawn':True,'expected_version':1})
         self.payload={'items':[],'total':0,'offset':0,'limit':10}
         self.client.call('issues',query={'view':'withdrawn'})
         self.assertIn('view=withdrawn',self.calls[-1].full_url)
@@ -259,29 +270,29 @@ class FeedbackDesktopTests(unittest.TestCase):
                 self.client.call('issue',ident=ISSUE['id'])
 
     def test_withdraw_requires_native_gate_and_retains_identity_race_guards(self):
-        request=self.request({'withdrawn':True},method='POST')
+        request=self.request({'withdrawn':True,'expected_version':1},method='POST')
         response,value=self.drive('withdraw',request,ISSUE['id'],allowed=False)
         self.assertEqual(response.status_code,403);self.assertEqual(self.calls,[])
         self.gate.authenticated=False
-        response,value=self.drive('withdraw',self.request({'withdrawn':True},method='POST'),ISSUE['id'])
+        response,value=self.drive('withdraw',self.request({'withdrawn':True,'expected_version':1},method='POST'),ISSUE['id'])
         self.assertEqual(response.status_code,401);self.assertEqual(self.calls,[])
         self.gate.authenticated=True
-        response,value=self.drive('withdraw',self.request({'withdrawn':True},method='POST',during_body=self.change_account),ISSUE['id'])
+        response,value=self.drive('withdraw',self.request({'withdrawn':True,'expected_version':1},method='POST',during_body=self.change_account),ISSUE['id'])
         self.assertEqual(response.status_code,409);self.assertEqual(self.calls,[])
 
     def test_withdraw_discards_response_after_logout_or_account_switch(self):
         self.payload={'issue':dict(ISSUE,withdrawn=True,withdrawn_at=123,can_withdraw=True)}
         self.during=lambda:self.gate.invalidate('logout')
-        response,value=self.drive('withdraw',self.request({'withdrawn':True},method='POST'),ISSUE['id'])
+        response,value=self.drive('withdraw',self.request({'withdrawn':True,'expected_version':1},method='POST'),ISSUE['id'])
         self.assertEqual(response.status_code,401);self.assertNotIn('issue',value)
         self.gate.authenticated=True;self.during=self.change_account
-        response,value=self.drive('withdraw',self.request({'withdrawn':True},method='POST'),ISSUE['id'])
+        response,value=self.drive('withdraw',self.request({'withdrawn':True,'expected_version':1},method='POST'),ISSUE['id'])
         self.assertEqual(response.status_code,409);self.assertNotIn('issue',value)
 
     def test_withdrawn_error_is_explanatory_and_does_not_leak_remote_text(self):
         stream=io.BytesIO(b'{"error":{"code":"issue_withdrawn","message":"PRIVATE"}}')
         self.error=HTTPError('https://gateway.example',409,'SECRET',{},stream)
-        response,value=self.drive('status',self.request({'status':'resolved'},method='POST'),ISSUE['id'])
+        response,value=self.drive('status',self.request({'status':'resolved','expected_version':1},method='POST'),ISSUE['id'])
         self.assertEqual(response.status_code,409);self.assertEqual(value['error']['code'],'issue_withdrawn')
         self.assertIn('Restore',value['error']['message']);self.assertNotIn('PRIVATE',json.dumps(value))
         self.assertTrue(stream.closed)
@@ -449,8 +460,9 @@ class FeedbackDesktopTests(unittest.TestCase):
             db.execute('INSERT INTO account_users VALUES(?,?,?,1)',(USER['id'],USER['username'],USER['display_name']))
         now=[int(datetime(2026,11,24,12,tzinfo=timezone.utc).timestamp())]
         remote=Feedback(self.store.folder/'feedback.sqlite3',Accounts(),clock=lambda:now[0])
-        self.payload=remote.create(SESSION,CREATE)
-        created=self.client.call('create',body=CREATE);ident=created['issue']['id']
+        create_body={**CREATE,'product':''} # No administrator-maintained model options yet.
+        self.payload=remote.create(SESSION,create_body)
+        created=self.client.call('create',body=create_body);ident=created['issue']['id']
         self.payload=remote.overview(SESSION);self.assertTrue(self.client.call('overview')['enabled'])
         self.payload=remote.issues(SESSION,{})
         self.assertEqual(self.client.call('issues')['items'][0]['id'],ident)
@@ -460,8 +472,9 @@ class FeedbackDesktopTests(unittest.TestCase):
         self.assertEqual(self.client.call('raw',ident=ident)['raw_text'],CREATE['raw_text'])
         self.payload=remote.assignees(SESSION)
         self.assertEqual(self.client.call('assignees'),{'items':[ISSUE['author']]})
+        expected=remote.issue(SESSION,ident)['issue']['version']
         self.payload=remote.manage(SESSION,ident,{'priority':'P0','assignee_id':USER['id']})
-        managed=self.client.call('manage',ident=ident,body={'priority':'P0','assignee_id':USER['id']})['issue']
+        managed=self.client.call('manage',ident=ident,body={'priority':'P0','assignee_id':USER['id'],'expected_version':expected})['issue']
         self.assertEqual(managed['priority'],'P0');self.assertEqual(managed['assignee']['id'],USER['id'])
         from PIL import Image
         image_buffer=io.BytesIO();Image.new('RGB',(2,2),color=(1,2,3)).save(image_buffer,format='PNG');image=image_buffer.getvalue()
@@ -479,8 +492,9 @@ class FeedbackDesktopTests(unittest.TestCase):
         blob=self.client.call('image',ident=ident,attachment_ident=aid)
         self.assertEqual(blob.data,image);self.assertEqual(blob.content_type,'image/png')
         self.response_body=None;self.response_headers={'Content-Type':'application/json'}
+        expected=remote.issue(SESSION,ident)['issue']['version']
         self.payload=remote.set_status(SESSION,ident,'resolved')
-        self.assertEqual(self.client.call('status',ident=ident,body={'status':'resolved'})['issue']['status'],'resolved')
+        self.assertEqual(self.client.call('status',ident=ident,body={'status':'resolved','expected_version':expected})['issue']['status'],'resolved')
         now[0]=int(datetime(2026,12,2,12,tzinfo=timezone.utc).timestamp())
         report=remote.generate_week('2026-11-23')
         self.payload=remote.reports(SESSION,{})
@@ -489,8 +503,9 @@ class FeedbackDesktopTests(unittest.TestCase):
         result=self.client.call('weekly_report',ident=report['id'])['report']
         self.assertEqual(result['source_issue_ids'],[ident]);self.assertEqual(result['question_group_count'],1)
         self.assertNotIn(CREATE['raw_text'],json.dumps(result));self.assertNotIn(CREATE['source_name'],json.dumps(result))
+        expected=remote.issue(SESSION,ident)['issue']['version']
         self.payload=remote.withdraw(SESSION,ident,{'withdrawn':True})
-        self.assertTrue(self.client.call('withdraw',ident=ident,body={'withdrawn':True})['issue']['withdrawn'])
+        self.assertTrue(self.client.call('withdraw',ident=ident,body={'withdrawn':True,'expected_version':expected})['issue']['withdrawn'])
         self.payload=remote.issues(SESSION,{})
         self.assertEqual(self.client.call('issues')['total'],0)
         self.payload=remote.issues(SESSION,{'view':'withdrawn'})
@@ -500,10 +515,12 @@ class FeedbackDesktopTests(unittest.TestCase):
         self.assertTrue(projected['filtered_withdrawn']);self.assertEqual(projected['projection'],'current_visible')
         self.assertEqual(projected['generated_at'],result['generated_at'])
         self.assertEqual(projected['source_issue_ids'],[]);self.assertNotIn(CREATE['title'],json.dumps(projected))
+        expected=remote.issue(SESSION,ident)['issue']['version']
         self.payload=remote.withdraw(SESSION,ident,{'withdrawn':False})
-        self.assertFalse(self.client.call('withdraw',ident=ident,body={'withdrawn':False})['issue']['withdrawn'])
+        self.assertFalse(self.client.call('withdraw',ident=ident,body={'withdrawn':False,'expected_version':expected})['issue']['withdrawn'])
+        expected=remote.issue(SESSION,ident)['issue']['version']
         self.payload=remote.manage(SESSION,ident,{'archived':True})
-        self.assertTrue(self.client.call('manage',ident=ident,body={'archived':True})['issue']['archived'])
+        self.assertTrue(self.client.call('manage',ident=ident,body={'archived':True,'expected_version':expected})['issue']['archived'])
         self.payload=remote.overview(SESSION)
         self.assertEqual(self.client.call('overview')['counts']['total'],0)
 
@@ -633,7 +650,7 @@ class FeedbackDesktopTests(unittest.TestCase):
 
     def test_manage_and_assignees_use_distinct_closed_routes_and_no_account_management_fields(self):
         self.payload={'issue':dict(ISSUE,priority='P0',assignee=ISSUE['author'],archived=True)}
-        result=self.client.call('manage',ident=ISSUE['id'],body={'priority':'P0','assignee_id':USER['id'],'archived':True})
+        result=self.client.call('manage',ident=ISSUE['id'],body={'priority':'P0','assignee_id':USER['id'],'archived':True,'expected_version':1})
         self.assertTrue(result['issue']['archived']);self.assertTrue(self.calls[-1].full_url.endswith('/manage'))
         for body in ({},{'archived':1},{'owner_id':USER['id']},{'assignee_id':'../accounts'}):
             with self.assertRaisesRegex(FeedbackError,'invalid_request'):self.client.call('manage',ident=ISSUE['id'],body=body)

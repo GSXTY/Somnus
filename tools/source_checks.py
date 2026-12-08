@@ -35,12 +35,20 @@ def main():
     run(sys.executable, '-B', 'tools/prepare_dsh_source.py', '--check')
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_storage_paths', 'tests.test_dsh_source', 'tests.test_backend_build_receipt', 'tests.test_deployment_sources', 'tests.test_source_layout')
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_detection_mcp', 'tests.test_decision_evidence', 'tests.test_expert_rhythm')
+    # Feedback workflow regressions use temporary synthetic accounts/storage.
+    # Keep the lifecycle audit in a separate process from the legacy fixtures.
+    run(sys.executable, '-B', '-m', 'unittest', 'tests.test_effective_retraction_independent',
+        'tests.test_manual_delete_independent', 'tests.test_feedback_return_queue_independent',
+        'tests.test_manual_feedback_workflow_acceptance')
+    run(sys.executable, '-B', '-m', 'unittest', 'tests.test_feedback_lifecycle_independent',
+        'tests.test_manual_source_audit_independent')
     run('node', '--test', 'electron/dsh-config-bridge.test.cjs', 'electron/desktop-tray.test.cjs',
         'desktop/dsh_next/host/native-api-bridge.test.mjs', 'desktop/dsh_next/host/desktop-login.test.mjs',
         'desktop/dsh_next/host/internal-beta-updater.test.mjs', 'desktop/dsh_next/host/task-notifications.test.mjs',
         'desktop/dsh_next/host/native-host-cookies.test.mjs')
     run('node', '--test', 'desktop/dsh_next/client/task-windows-only.test.mjs')
     run('node', '--test', 'desktop/dsh_next/source-build.test.mjs', 'desktop/dsh_next/source-overlay.test.mjs')
+    run('node', '--test', 'plugins-ui/somnus-feedback/plugin.test.mjs')
     tsc = 'page_design/frontend/node_modules/typescript/bin/tsc'
     run('node', tsc, '--noEmit', '--project', 'page_design/frontend/tsconfig.json')
     run('node', tsc, '--noEmit', '--project', 'desktop/dsh_next/client/tsconfig.native-ui.json')

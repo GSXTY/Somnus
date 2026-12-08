@@ -14,21 +14,25 @@ export async function validateScreenshot(file: File) {
 }
 
 /** Idempotency belongs to a submission intent, never to a render or a retry. */
-export type UploadAttempt = { clientId: string; issueId?: string; uploadedIds: Set<string> };
+export type UploadAttempt = { clientId: string; issueId?: string; sourceDuplicate?:boolean;uploadedIds: Set<string> };
 export function newUploadAttempt(): UploadAttempt { return { clientId: feedbackIntentId(), uploadedIds: new Set() }; }
 export async function submitWithImages<T>(attempt: UploadAttempt, body: T, images: DraftImage[], transport: {
-  create(body: T & { client_id: string }): Promise<{ issue: {id: string} }>;
+  create(body: T & { client_id: string }): Promise<{ issue: {id: string};source_duplicate?:boolean }>;
   upload(issueId: string, image: DraftImage, position: number): Promise<unknown>;
   active?(): boolean;
-}, progress?: () => void) {
+}, progress?: () => void|Promise<void>) {
   const check=()=>{if(transport.active?.()===false)throw new DOMException('提交窗口已收起，草稿仍保留。','AbortError');};
   check();
   if (!attempt.issueId) {
     const result = await transport.create({ ...body, client_id: attempt.clientId });
     attempt.issueId = result.issue.id;
+    attempt.sourceDuplicate = result.source_duplicate===true;
     check();
-    progress?.();
+    await progress?.();
   }
+  // A source duplicate belongs to another reviewed submission, not this upload intent.
+  // Never attach new screenshots to it; ordinary created:false retries still resume.
+  if(attempt.sourceDuplicate)return attempt.issueId;
   for (let position=0; position<images.length; position++) {
     check();
     const image = images[position];
@@ -36,7 +40,7 @@ export async function submitWithImages<T>(attempt: UploadAttempt, body: T, image
     await transport.upload(attempt.issueId, image, position);
     attempt.uploadedIds.add(image.id);
     check();
-    progress?.();
+    await progress?.();
   }
   return attempt.issueId;
 }

@@ -10,9 +10,11 @@ From the repository root:
 python -B deploy/gateway-linux/prepare.py --output /absolute/external/fresh-gateway-build
 ```
 
-Omit `--output` to use `storage_paths.artifact_path('gateway-linux', 'current')`. Output must be a new directory outside the source tree. The ZIP is a closed source inventory with per-file SHA256 and Python 3.10 syntax checks. It includes accounts, SQL/dashboard, feedback schema 3 and private image validation, feedback AI, weekly AI, and the SQL proposal cache module. Optional DeepAnalysis and desktop services are excluded. `requirements-linux.txt` includes Pillow for the current image validation code.
+Omit `--output` to use `storage_paths.artifact_path('gateway-linux', 'current')`. Output must be a new directory outside the source tree. The ZIP is a closed source inventory with per-file SHA256 and Python 3.10 syntax checks. It includes accounts, SQL/dashboard, manual feedback schema 8 and private image validation, feedback AI, weekly AI, the independent App pipeline and human-workflow overlays, and the SQL proposal cache module. Optional DeepAnalysis and desktop services are excluded. `requirements-linux.txt` includes Pillow for the current image validation code.
 
 This command does **not** connect to a database, call AI, install packages, modify a service or deploy to a server. Extract only into a separate review directory. Install its pinned requirements in an isolated Python environment and run `app/smoke_check.py` from that directory with the application on `PYTHONPATH`; the smoke uses synthetic credentials, prohibits database connections and checks the real authentication middleware. It does not prove production readiness.
+
+The payload includes all App pipeline modules for import completeness; it does not enable the pipeline, install a worker/timer, migrate feedback data or configure AI. Those require a separately reviewed service configuration and upgrade plan.
 
 A current full payload is not an automatic in-place upgrade. An administrator must review the existing account/feedback schemas, service user, private environment, TLS trust, enabled features and backups before selecting an upgrade procedure. Never extract over `/opt/somnus-gateway/app` or replace private configuration blindly. See [DATA_GATEWAY.md](../../docs/DATA_GATEWAY.md).
 

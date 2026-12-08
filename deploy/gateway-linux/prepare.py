@@ -17,7 +17,12 @@ from storage_paths import artifact_path
 # Optional DeepAnalysis/desktop services are deliberately not enabled by this package.
 FILES = ('app_version.py',) + tuple('data_gateway/' + name + '.py' for name in (
     '__init__', '__main__', 'app', 'routes', 'usage', 'sql_policy', 'accounts', 'account_routes',
-    'feedback', 'feedback_routes', 'feedback_images', 'feedback_ai', 'feedback_ai_routes')) + tuple(
+    'feedback', 'feedback_routes', 'feedback_images', 'feedback_ai', 'feedback_ai_routes',
+    'feedback_details', 'mobile_feedback', 'app_feedback_sync', 'app_feedback_ai',
+    'app_feedback_analysis', 'weekly_analysis', 'manual_feedback_workflow',
+    'direct_feedback_workflow', 'feedback_lifecycle', 'manual_feedback_deletion')) + tuple(
+    'data_gateway/app_feedback_pipeline/' + name + '.py' for name in (
+        '__init__', '__main__', 'store', 'sync', 'classification', 'service', 'routes', 'handling')) + tuple(
     'agent_core/' + name + '.py' for name in (
         '__init__', 'sql_access', 'sql_agent', 'sql_cache', 'workbench', 'analytics', 'live_dashboard')) + tuple(
     'server/' + name + '.py' for name in ('__init__', 'cli', 'paths')) + (
