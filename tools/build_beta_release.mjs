@@ -15,7 +15,19 @@ export const RELEASE_REPOSITORY='GSXTY/Somnus-Releases';
 export const INSTALL_CONTRACT='wait-parent-pid-v1';
 export const MAX_INSTALLER_BYTES=1024*1024*1024;
 const ROOT=fileURLToPath(new URL('../',import.meta.url));
-const PUBLIC_LINT=JSON.parse(await readFile(new URL('../desktop/dsh_next/release-lint-allowlist.json',import.meta.url),'utf8'));
+/** Only explicitly reviewed exact public files may suppress these two diagnostic classes. */
+export function validatePublicLintPolicy(policy){
+  if(policy?.schema_version!==1||!policy.files||typeof policy.files!=='object'||Array.isArray(policy.files))throw new Error('Invalid public lint policy');
+  for(const [name,entry] of Object.entries(policy.files)){
+    if(!(name.startsWith('asar:')&&name.length>5||name.startsWith('file:resources/'))||name.includes('..')||/[\\*?]/.test(name)||!entry||
+      !/^[a-f0-9]{64}$/.test(entry.sha256)||!Array.isArray(entry.codes)||entry.codes.length===0||
+      new Set(entry.codes).size!==entry.codes.length||!entry.codes.every(code=>['url-credentials','private-key'].includes(code))||
+      typeof entry.public_source!=='string'||!entry.public_source.startsWith('https://')||
+      typeof entry.reason!=='string'||!entry.reason.trim())throw new Error('Invalid exact public lint exception: '+name);
+  }
+  return policy;
+}
+const PUBLIC_LINT=validatePublicLintPolicy(JSON.parse(await readFile(new URL('../desktop/dsh_next/release-lint-allowlist.json',import.meta.url),'utf8')));
 const require=createRequire(import.meta.url);
 const SHELL=['Somnus.exe','chrome_100_percent.pak','chrome_200_percent.pak','d3dcompiler_47.dll','dxcompiler.dll','dxil.dll',
   'ffmpeg.dll','icudtl.dat','LICENSE.electron.txt','LICENSES.chromium.html','resources.pak','snapshot_blob.bin',
@@ -60,7 +72,7 @@ export function lintText(text){
 }
 export function lintPayloadText(name,bytes,scope='file'){
   const problems=lintText(bytes.toString('utf8')),entry=PUBLIC_LINT.files[scope+':'+name];
-  if(entry&&entry.codes.every(code=>code==='url-credentials')&&createHash('sha256').update(bytes).digest('hex')===entry.sha256)
+  if(entry&&createHash('sha256').update(bytes).digest('hex')===entry.sha256)
     return problems.filter(code=>!entry.codes.includes(code));
   return problems;
 }
@@ -267,6 +279,15 @@ export async function preflight(output,{builderProject=join(ROOT,'electron')}={}
   if(output)await save(output,result);return result;
 }
 
+/** Bind the packaging tool to the actual, already hashed Electron shell rather than a developer dependency. */
+export async function readPrepackagedElectronVersion(staged,provenance){
+  const bytes=await readFile(join(staged,'version'));
+  if(createHash('sha256').update(bytes).digest('hex')!==provenance.files?.version)throw new Error('Electron version file differs from sanitized runtime');
+  const version=bytes.toString('utf8').trim();
+  if(!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/.test(version))throw new Error('Invalid prepackaged Electron version');
+  return version;
+}
+
 export async function buildInstaller({staged,output,builderProject}){
   staged=resolve(staged);output=resolve(output);assertIndependent(staged,output);
   assertReleaseOutput(output);
@@ -274,12 +295,13 @@ export async function buildInstaller({staged,output,builderProject}){
   const product=await json(join(ROOT,'electron/package.json'));
   if(product.version!==version)throw new Error('Packaging project version differs from staged runtime');
   await verifyStaged(staged,provenance);
+  const electronVersion=await readPrepackagedElectronVersion(staged,provenance);
   if(existsSync(output)&&(await readdir(output)).length)throw new Error('Use a fresh NSIS output directory');
   await mkdir(output,{recursive:true});const check=await preflight(join(output,'preflight.json'),{builderProject});
   if(!check.ready)throw new Error('Windows NSIS build unavailable; see preflight.json');
   const command=[check.builder_cli,'--projectDir',join(ROOT,'electron'),'--config',join(ROOT,'electron/electron-builder.next-beta.cjs'),
-    '--prepackaged',staged,'--win','nsis','--x64','--publish','never','--config.directories.output='+output];
-  await save(join(output,'build-command.json'),{executable:process.execPath,args:command,installer_created:false});
+    '--prepackaged',staged,'--win','nsis','--x64','--publish','never','--config.electronVersion='+electronVersion,'--config.directories.output='+output];
+  await save(join(output,'build-command.json'),{executable:process.execPath,args:command,electron_version:electronVersion,installer_created:false});
   const log=await open(join(output,'nsis-build.log'),'w');let run;
   try{run=spawnSync(process.execPath,command,{cwd:ROOT,windowsHide:true,stdio:['ignore',log.fd,log.fd],env:await buildEnvironment(check.builder_project)})}finally{await log.close()}
   if(run.error||run.status!==0)throw new Error('NSIS build failed; see nsis-build.log');
@@ -287,6 +309,7 @@ export async function buildInstaller({staged,output,builderProject}){
   const metadata=updateMetadata(version,size,digest);
   await writeFile(exe+'.sha256',digest+'  '+names.installer+'\n');await save(join(output,names.metadata),metadata);
   await save(join(output,'release-provenance.json'),{...provenance,source_directory:undefined,installer:metadata.installer,
+    electron_version:electronVersion,builder_config_sha256:await sha(join(ROOT,'electron/electron-builder.next-beta.cjs')),
     packaging_script_sha256:await sha(fileURLToPath(import.meta.url)),nsis_include_sha256:await sha(join(ROOT,'electron/nsis/next-beta.nsh')),
     installer_created:true,published:false});return metadata;
 }
@@ -320,3 +343,4 @@ async function main(){
   else throw new Error('Unknown release action');
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await main();
+
