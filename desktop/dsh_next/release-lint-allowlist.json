@@ -3,9 +3,268 @@
   "files": {
     "asar:dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/chunks/issues_manager-ChAfhxvv.js": {
       "sha256": "cf7dd425a0177dcabf74a34ea1424189dbcb756bd02bcc9922b2995992985267",
-      "codes": ["url-credentials"],
+      "codes": [
+        "url-credentials"
+      ],
       "public_source": "https://github.com/ChromeDevTools/devtools-frontend",
       "reason": "Pinned public Chromium DevTools issue-description text contains an embedded-credentials URL example. This is not a runtime credential. No other lint class is exempt."
+    },
+    "asar:dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/chunks/legacy-CvDcUuYE.js": {
+      "sha256": "a0a3591a8511448623b81ea4d6f51088b6532f97593f2452a99473228b6db827",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/chrome-devtools-frontend/-/chrome-devtools-frontend-1.0.1638082.tgz",
+      "reason": "The sole match crosses 15082 characters of the public KnownContextValues test-context dictionary from a devtools-frontend.test label to meta-@. The entire matched text equals the independently compiled locked public source and is not an actual URL credential."
+    },
+    "asar:dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/entrypoints/lighthouse_worker/lighthouse_worker.js": {
+      "sha256": "1d53ec759d85dae4f9ad78418cbed7612992fffbfb12cdb5b424dbb0013cc2f6",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/chrome-devtools-frontend/-/chrome-devtools-frontend-1.0.1638082.tgz",
+      "reason": "Exact bytes match independently compiled, integrity-checked locked public Chromium/Lighthouse sources. Matches are a deprecation example and the upstream public Sentry DSN, not private product credentials."
+    },
+    "asar:dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/models/issues_manager/descriptions/corsRedirectContainsCredentials.md": {
+      "sha256": "0099164610ffb6ccf2001d3d5f1c94bbe7bad671c5623c50e001c9b07e3fba3b",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/chrome-devtools-frontend/-/chrome-devtools-frontend-1.0.1638082.tgz",
+      "reason": "Exact bytes match integrity-checked public Chromium issue-description Markdown; its username/password URL illustrates a CORS error."
+    },
+    "asar:dsh/node_modules/@deepseek-ai/dsh/docs/user/guide/network-proxy.md": {
+      "sha256": "48374a851bfc078e9c0851f4f23ae38101f83199f658e150324156e5579da8f8",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://github.com/xue-ding-e/DSH-Next/blob/f2483c6d26104b3594cb0e22f56c0331b55dfffe/docs/user/guide/network-proxy.md",
+      "reason": "Exact bytes match pinned public DSH documentation; authenticated-proxy URLs use illustrative username/password values, not runtime credentials."
+    },
+    "asar:dsh/node_modules/@deepseek-ai/dsh/docs/user/guide/network-proxy.zh.md": {
+      "sha256": "685f607c9aa8971e375cbf2f97e864485efd4a0e30ed5aa6748ffde16580dc49",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://github.com/xue-ding-e/DSH-Next/blob/f2483c6d26104b3594cb0e22f56c0331b55dfffe/docs/user/guide/network-proxy.zh.md",
+      "reason": "Exact bytes match pinned public DSH documentation; authenticated-proxy URLs use illustrative username/password values, not runtime credentials."
+    },
+    "asar:dsh/node_modules/@modelcontextprotocol/client/node_modules/zod/src/v4/classic/tests/string.test.ts": {
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "reason": "Exact bytes verified against integrity-checked public zod@4.6.7 package. Published tests or documentation contain illustrative URL userinfo; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/@modelcontextprotocol/core/node_modules/zod/src/v4/classic/tests/string.test.ts": {
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "reason": "Exact bytes verified against integrity-checked public zod@4.6.7 package. Published tests or documentation contain illustrative URL userinfo; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/@opentelemetry/semantic-conventions/dist/experimental_attributes.cjs": {
+      "sha256": "307aff68cb7caa41cd5359c7748ce645ea62533188acb94935d4e083510ef181",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @opentelemetry/semantic-conventions@1.45.0 package. Documentation contains illustrative URL userinfo for telemetry attribute semantics; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/@opentelemetry/semantic-conventions/dist/experimental_attributes.mjs": {
+      "sha256": "27ac9e56fd964b62793c80b7972ea1dbc033b1f6621bec190388f27aa474277b",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @opentelemetry/semantic-conventions@1.45.0 package. Documentation contains illustrative URL userinfo for telemetry attribute semantics; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/@opentelemetry/semantic-conventions/dist/stable_attributes.cjs": {
+      "sha256": "9c2fefa369416a22fbd30858d1ad7a3c0eb499d235a164b8a8ebae3321864084",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @opentelemetry/semantic-conventions@1.45.0 package. Documentation contains illustrative URL userinfo for telemetry attribute semantics; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/@opentelemetry/semantic-conventions/dist/stable_attributes.mjs": {
+      "sha256": "88efd3a2e8ae9ab56cea22813bf1ff9c7c013a78b8863f656162dd05c74350a3",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @opentelemetry/semantic-conventions@1.45.0 package. Documentation contains illustrative URL userinfo for telemetry attribute semantics; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/@opentelemetry/semantic-conventions/dist/trace/SemanticAttributes.cjs": {
+      "sha256": "fae89c9b72bd69e89fd7a3cd66adefe6ee9e7b065db274e8781207ca7a88d0ea",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @opentelemetry/semantic-conventions@1.45.0 package. Documentation contains illustrative URL userinfo for telemetry attribute semantics; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/@opentelemetry/semantic-conventions/dist/trace/SemanticAttributes.mjs": {
+      "sha256": "c28289addecd9d4b48d55dab25bcc68f733f12f0ecd258ab9bebbd717cae59c9",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @opentelemetry/semantic-conventions@1.45.0 package. Documentation contains illustrative URL userinfo for telemetry attribute semantics; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/fast-uri/test/fixtures/uri-js-parse.json": {
+      "sha256": "c954f79d2fa7f4d9779a6e7514cdf8df1eeb95d0097ea62cd3b785d20f2d0859",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+      "reason": "Exact bytes verified against integrity-checked public fast-uri@3.1.9 package. Published tests or documentation contain illustrative URL userinfo; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/fast-uri/test/host-delimiter-security.test.js": {
+      "sha256": "3a3f18fef846fa6511a3a0d9b3f43012c79798f5981c3f9575661c78225af6a3",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+      "reason": "Exact bytes verified against integrity-checked public fast-uri@3.1.9 package. Published tests or documentation contain illustrative URL userinfo; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/http2-wrapper/README.md": {
+      "sha256": "1cef45a25c54c7c9de53915b4f6027b6fb02b43a5439a98b31b0ab4898e998cf",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/http2-wrapper/-/http2-wrapper-2.2.4.tgz",
+      "reason": "Exact bytes verified against integrity-checked public http2-wrapper@2.2.4 package. Published tests or documentation contain illustrative URL userinfo; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/jose/dist/webapi/key/import.js": {
+      "sha256": "ab2f57a9db99e8d48451a8d0a8adf75379381f65b0e3e28ba6c02aa5bb3ee5fa",
+      "codes": [
+        "private-key"
+      ],
+      "public_source": "https://registry.npmjs.org/jose/-/jose-6.2.17.tgz",
+      "reason": "Exact bytes verified against integrity-checked public jose@6.2.17 package. The private-key match is only the PKCS#8 PEM header string tested by importPKCS8; no key payload is present."
+    },
+    "asar:dsh/node_modules/normalize-url/readme.md": {
+      "sha256": "0a26f06cab8c12af071e3f95867e31ed6b39dc64b8dd84f1cfb01c57f4e795d9",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/normalize-url/-/normalize-url-8.1.1.tgz",
+      "reason": "Exact bytes verified against integrity-checked public normalize-url@8.1.1 package. Published tests or documentation contain illustrative URL userinfo; no runtime credential is present."
+    },
+    "asar:dsh/node_modules/zod/src/v4/classic/tests/string.test.ts": {
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/zod/-/zod-4.6.6.tgz",
+      "reason": "Exact bytes verified against integrity-checked public zod@4.6.6 package. Published tests or documentation contain illustrative URL userinfo; no runtime credential is present."
+    },
+    "asar:node_modules/zod/src/v4/classic/tests/string.test.ts": {
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/zod/-/zod-4.6.6.tgz",
+      "reason": "Exact bytes verified against integrity-checked public zod@4.6.6 package. Published tests or documentation contain illustrative URL userinfo; no runtime credential is present."
+    },
+    "file:resources/agents/codebuddy/node_modules/@tencent-ai/codebuddy-code/dist-server/9708.codebuddy.js": {
+      "sha256": "f184fcbf1f53c657f5578eab8d5eb7a577f3237039c816c4278ebf231f4bd07f",
+      "codes": [
+        "private-key"
+      ],
+      "public_source": "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-2.184.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @tencent-ai/codebuddy-code@2.184.0. The sole match is the bundled importPKCS8 parser comparing its input with the PEM header string; no private key payload is embedded."
+    },
+    "file:resources/agents/codebuddy/node_modules/@tencent-ai/codebuddy-code/dist/codebuddy-headless.js": {
+      "sha256": "c6857206c76cdabd9186f9374620b69339a5e912d9a0dd9539c182ddc32c3287",
+      "codes": [
+        "private-key"
+      ],
+      "public_source": "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-2.184.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @tencent-ai/codebuddy-code@2.184.0. The sole match is the bundled importPKCS8 parser comparing its input with the PEM header string; no private key payload is embedded."
+    },
+    "file:resources/agents/codebuddy/node_modules/@tencent-ai/codebuddy-code/dist/codebuddy.js": {
+      "sha256": "a2a1ed21a22ac1d48e8e38c56708c61f01c89442c135db25ffe0cd9a06fa0904",
+      "codes": [
+        "private-key"
+      ],
+      "public_source": "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-2.184.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @tencent-ai/codebuddy-code@2.184.0. The sole match is the bundled importPKCS8 parser comparing its input with the PEM header string; no private key payload is embedded."
+    },
+    "file:resources/agents/codebuddy/node_modules/@tencent-ai/codebuddy-code/dist/lazy-lite-wb/9708.8763008a.mjs": {
+      "sha256": "aa60126d5f2fe942003fdfb1bc81522bedede9cb4ea275cc0555f239515141d4",
+      "codes": [
+        "private-key"
+      ],
+      "public_source": "https://registry.npmjs.org/@tencent-ai/codebuddy-code/-/codebuddy-code-2.184.0.tgz",
+      "reason": "Exact bytes verified against integrity-checked public @tencent-ai/codebuddy-code@2.184.0. The sole match is the bundled importPKCS8 parser comparing its input with the PEM header string; no private key payload is embedded."
+    },
+    "file:resources/runtime/primary-runtime/dependencies/pnpm/CHANGELOG.md": {
+      "sha256": "a0c0b26d79a677a0ed5b756fc8b8f727d88822dbbf9695ca1fbe0d7896e46c35",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/pnpm/-/pnpm-11.28.5.tgz",
+      "reason": "Exact bytes verified against integrity-checked public pnpm@11.28.5. Changelog or bundled URL normalization documentation contains illustrative URL userinfo, not runtime credentials."
+    },
+    "file:resources/runtime/primary-runtime/dependencies/pnpm/dist/pnpm.mjs": {
+      "sha256": "e3738fda08262f74611d7a1ffc11b3e87fa52b466c07eb73211d179ebcb98810",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/pnpm/-/pnpm-11.28.5.tgz",
+      "reason": "Exact bytes verified against integrity-checked public pnpm@11.28.5. Changelog or bundled URL normalization documentation contains illustrative URL userinfo, not runtime credentials."
+    },
+    "file:resources/agents/codebuddy/node_modules/jose/dist/webapi/key/import.js": {
+      "sha256": "ab2f57a9db99e8d48451a8d0a8adf75379381f65b0e3e28ba6c02aa5bb3ee5fa",
+      "codes": [
+        "private-key"
+      ],
+      "public_source": "https://registry.npmjs.org/jose/-/jose-6.2.17.tgz",
+      "reason": "Exact bytes verified against integrity-checked public jose@6.2.17. The sole match is the bundled importPKCS8 parser comparing its input with the PEM header string; no private key payload is embedded."
+    },
+    "file:resources/agents/codebuddy/node_modules/zod/src/v4/classic/tests/string.test.ts": {
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "reason": "Exact bytes verified against integrity-checked public zod@4.6.7. URL-validation tests include illustrative userinfo strings, not runtime credentials."
+    },
+    "file:resources/agents/codex/node_modules/zod/src/v4/classic/tests/string.test.ts": {
+      "sha256": "04f902a3638ff3c33f78ee3dacba72a1a9e87034f00d8eded5f65acf2adc0f3a",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "reason": "Exact bytes verified against integrity-checked public zod@4.6.7. URL-validation tests include illustrative userinfo strings, not runtime credentials."
+    },
+    "file:resources/runtime/primary-runtime/dependencies/python/Lib/site-packages/pip/_vendor/urllib3/util/url.py": {
+      "sha256": "3c40d0332a6276e75ed2701972d2cb8852bd7a937e2cf9d21fb2a938b2f0a87d",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://files.pythonhosted.org/packages/f3/6e/1736e5b4ae2b778ef2f81c47d797de9f891d4d8acb047a24ca37a60294dd/pip-26.2.1-py3-none-any.whl",
+      "reason": "Exact bytes verified against the SHA256-checked public pip wheel. Vendored urllib3 URL parser documentation uses illustrative user:pass URL syntax, not a runtime credential."
+    },
+    "asar:dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/chunks/issues_manager-D747pvCS.js": {
+      "sha256": "458d9d7f2163b92d884c7d176a86a29717a92e1ccabe1977bffb9e0cd7ef96b0",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/chrome-devtools-frontend/-/chrome-devtools-frontend-1.0.1638082.tgz",
+      "reason": "Cloud-compiled locked public Chromium asset; after normalizing only imported chunk hash references, every byte equals the previously reviewed issue-manager asset. The sole match is the public SubresourceWithEmbeddedCredentials user:pass deprecation example."
+    },
+    "asar:dsh/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/chunks/legacy-DOzUhcn_.js": {
+      "sha256": "0fee3c0f3fec1980f235f92f1410e927412a80ad1e3838d78704f94a16f9874b",
+      "codes": [
+        "url-credentials"
+      ],
+      "public_source": "https://registry.npmjs.org/chrome-devtools-frontend/-/chrome-devtools-frontend-1.0.1638082.tgz",
+      "reason": "Cloud-compiled locked public Chromium asset. The sole 15082-character match exactly equals the independently compiled public KnownContextValues test-context dictionary, spanning a devtools-frontend.test label through meta-@; it is not a URL credential."
     }
   }
 }
+

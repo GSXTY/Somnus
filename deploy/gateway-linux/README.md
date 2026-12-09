@@ -25,3 +25,5 @@ A current full payload is not an automatic in-place upgrade. An administrator mu
 - Existing server databases, immutable historical reports and installed archives are not changed by this repository cleanup. Historical scripts remain available for review, not as a recommended sequential installation guide.
 
 The template bootstrap is deliberately fail-closed: business endpoints remain disabled until explicitly configured. Account SQL roles, table allowlists and dashboard access must be deliberately enabled; AI remains off without private server configuration. TLS verification must remain on. The `repair-localhost-tls.sh` repair requires an explicit server IP and only applies to its exact documented old configuration.
+
+The current source payload includes the bounded 7/14/30-day dashboard aggregation and its operations projection. Building this archive does not upgrade any running gateway or change database contents. Older servers may return an explicit unsupported-range error until separately upgraded.

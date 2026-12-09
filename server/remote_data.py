@@ -242,6 +242,7 @@ class RemoteData:
 
 SQL_METHODS={'/api/sql/schema':'GET','/api/sql/query':'POST','/api/sql/ask':'POST','/api/sql/propose':'POST'}
 SQL_ERRORS={
+    'feature_upgrade_required':'服务器尚未支持所选统计周期，请升级服务端后重试。',
     'dashboard_disabled':'服务器尚未向当前账号开放运营概览，请联系管理员升级或启用。',
     'dashboard_unavailable':'服务器暂时无法生成真实运营概览，请稍后重试。',
     'session_expired':'登录已失效，请重新登录。','desktop_login_required':'请先登录 Somnus。',
@@ -374,9 +375,7 @@ class AccountSqlRemoteData:
         self._check(snapshot)
         value,token,_,_,_=snapshot
         try:
-            context=ssl.create_default_context()
-            if value.get('certificate_pem'):
-                certificate(value['certificate_pem']);context.load_verify_locations(cadata=value['certificate_pem'])
+            context=self.connection.tls_context(value)
             opener=self.connection.opener(ProxyHandler({}),HTTPSHandler(context=context),NoRedirect())
             request=Request(endpoint(value['url'])+path,data=data,method=method,
                 headers={'Authorization':'Bearer '+token,'Accept':'application/json','Content-Type':'application/json'})
@@ -454,13 +453,15 @@ class AccountSqlRemoteData:
 
 
 def dashboard_query(params):
-    if not isinstance(params,dict) or set(params)-{'source','model'}:
+    if not isinstance(params,dict) or set(params)-{'source','model','days'}:
         raise AccountSqlError('invalid_request')
     if params.get('source','live')!='live':raise AccountSqlError('invalid_request')
     model=params.get('model','all')
     if not isinstance(model,str) or not model.strip() or len(model)>64 or any(ord(c)<32 or ord(c)==127 for c in model):
         raise AccountSqlError('invalid_request')
-    return {'source':'live','model':model}
+    days=params.get('days','7')
+    if not isinstance(days,str) or days not in ('7','14','30'):raise AccountSqlError('invalid_request')
+    return {'source':'live','model':model,**({'days':days} if days!='7' else {})}
 
 
 def dashboard_projection(value):
@@ -541,12 +542,35 @@ def dashboard_projection(value):
                 point=mapping(point);points.append(dict(date=day(point.get('date')),value=number(point.get('value'))))
             charts.append(dict(label=text(chart.get('label'),160),unit=text(chart.get('unit'),80),points=points))
         result['home']=dict(metrics=metrics,charts=charts)
+    # Optional additions are copied only when explicitly declared by a new
+    # gateway. An old payload cannot prove completeness or a new metric basis.
+    if 'product' in value:
+        product=mapping(value['product'])
+        if product.get('family') not in ('ya70','ya50','ya43','ya46'):fail()
+        result['product']=dict(family=product['family'],label=text(product.get('label'),80))
+    if 'reporting' in value:
+        reporting=mapping(value['reporting'])
+        if reporting.get('completeness')!='unknown' or reporting.get('missing_days')!='unknown' or reporting.get('source_updated_at') is not None:fail()
+        result['reporting']=dict(completeness='unknown',source_updated_at=None,missing_days='unknown')
+    if 'metric_basis' in value:
+        basis=mapping(value['metric_basis'])
+        allowed={
+            'active_users':('reported_users','users_with_usage'),
+            'treatment_hours':('reported_minutes_sum','user_day_max_minutes'),
+            'avg_ahi':('report_mean_ahi','user_day_mean_breath_event_index'),
+            'reported_events':('unverified_reported_count_sum',),
+        }
+        if set(basis)-set(allowed) or any(item not in allowed[key] for key,item in basis.items()):fail()
+        result['metric_basis']=dict(basis)
     for insight in items(value.get('insights',[]),100):
         insight=mapping(insight)
         if insight.get('kind') not in ('summary','observation','next_step'):fail()
         result['insights'].append(dict(kind=insight['kind'],title=text(insight.get('title'),160),
             text=text(insight.get('text'),8192),evidence=[text(item,2048) for item in items(insight.get('evidence'),100)]))
-    return result
+    # Derive only from this validated aggregate projection, never from an
+    # upstream operations/users extension or a separate local data source.
+    from agent_core.operations_overview import attach_operations
+    return attach_operations(result)
 
 
 class AccountDashboardRemoteData(AccountSqlRemoteData):
@@ -563,9 +587,7 @@ class AccountDashboardRemoteData(AccountSqlRemoteData):
         snapshot=snapshot or self._snapshot();self._check(snapshot)
         value,token,_,_,_=snapshot
         try:
-            context=ssl.create_default_context()
-            if value.get('certificate_pem'):
-                certificate(value['certificate_pem']);context.load_verify_locations(cadata=value['certificate_pem'])
+            context=self.connection.tls_context(value)
             opener=self.connection.opener(ProxyHandler({}),HTTPSHandler(context=context),NoRedirect())
             request=Request(endpoint(value['url'])+'/api/workbench?'+urlencode(query),method='GET',
                             headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
@@ -576,10 +598,16 @@ class AccountDashboardRemoteData(AccountSqlRemoteData):
                 raw=response.read(1024*1024+1)
             if len(raw)>1024*1024:raise AccountSqlError('invalid_response',502)
             packet=dashboard_projection(json.loads(raw));self._check(snapshot)
+            requested_days=int(query.get('days','7'))
+            period=packet['period']
+            actual_days=(date.fromisoformat(period['end_date'])-date.fromisoformat(period['start_date'])).days+1
+            if actual_days!=requested_days:raise AccountSqlError('feature_upgrade_required',409)
             self.connection.record_dashboard_probe(value,enabled=True,code='ready')
             return packet
         except HTTPError as exc:
             status=exc.code;exc.close()
+            if query.get('days') in ('14','30') and status in (400,409,422):
+                raise AccountSqlError('feature_upgrade_required',409) from None
             error=AccountSqlError('session_expired' if status==401 else 'dashboard_disabled' if status in (403,404)
                 else 'dashboard_unavailable' if status in (429,500,502,503,504) else 'invalid_request' if status in (400,413,422) else 'connection_failed',
                 status if status in (400,401,403,404,413,422,429,503) else 502)
@@ -589,7 +617,7 @@ class AccountDashboardRemoteData(AccountSqlRemoteData):
         except URLError as exc:error=AccountSqlError('tls_error' if isinstance(exc.reason,ssl.SSLError) else 'connection_failed',502)
         except (ConnectionError,OSError):error=AccountSqlError('connection_failed',502)
         except (ValueError,RecursionError,TypeError,KeyError):error=AccountSqlError('invalid_response',502)
-        self._failure(error,snapshot)
+        if error.code!='feature_upgrade_required':self._failure(error,snapshot)
         raise error
 
     async def relay(self,request):

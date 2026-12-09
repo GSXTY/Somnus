@@ -20,6 +20,7 @@ import workbenchCss from './legacy-workbench.css'
 import homeDashboardCss from '../../../page_design/frontend/src/dashboard/home-dashboard.css'
 import homeShellCss from './home-shell.css'
 import classicHomeCss from './classic-home.css'
+import referenceHomeCss from './reference-home.css'
 
 const PANEL_ID = 'plugin-home'
 const LOCALE = 'somnus-home-plugin'
@@ -69,6 +70,7 @@ function injectHomeStyles(): () => void {
     workbenchCss,
     `.somnus-native-home {\n${homeDashboardCss}\n}`,
     classicHomeCss,
+    referenceHomeCss,
   ].join('\n')
   document.head.appendChild(style)
   return () => { style.remove() }

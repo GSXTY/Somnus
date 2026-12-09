@@ -24,7 +24,8 @@ FILES = ('app_version.py',) + tuple('data_gateway/' + name + '.py' for name in (
     'data_gateway/app_feedback_pipeline/' + name + '.py' for name in (
         '__init__', '__main__', 'store', 'sync', 'classification', 'service', 'routes', 'handling')) + tuple(
     'agent_core/' + name + '.py' for name in (
-        '__init__', 'sql_access', 'sql_agent', 'sql_cache', 'workbench', 'analytics', 'live_dashboard')) + tuple(
+        '__init__', 'sql_access', 'sql_agent', 'sql_cache', 'workbench', 'analytics', 'live_dashboard',
+        'dashboard_range', 'operations_overview')) + tuple(
     'server/' + name + '.py' for name in ('__init__', 'cli', 'paths')) + (
     'tools/configure_feedback_ai.py', 'tools/upgrade_feedback_ai.py', 'tools/upgrade_weekly_ai.py',
     'docs/FEEDBACK_AI.md', 'docs/FEEDBACK_AI_QUICKSTART.md',

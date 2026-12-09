@@ -48,4 +48,10 @@ class ContextEdgeIndependent(unittest.TestCase):
    return packet
   self.sql._request=foreign
   with self.assertRaises(ContextError):self.read()
+ def test_native_features_cannot_shadow_the_shared_tls_transport_policy(self):
+  import ast,inspect
+  from server.business_connection import BusinessConnection
+  tree=ast.parse(inspect.getsource(BusinessConnection))
+  methods=[node.name for node in tree.body[0].body if isinstance(node,ast.FunctionDef)]
+  self.assertEqual(methods.count('tls_context'),1)
 if __name__=='__main__':unittest.main()

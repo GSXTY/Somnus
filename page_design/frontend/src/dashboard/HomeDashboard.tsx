@@ -180,7 +180,7 @@ export function HomeDashboard({ data, loading, modelLabel, modelSpecific, dark }
   const connected = Boolean(data && data.source.mode !== 'unconfigured');
   const emptyNote = connected ? '数据源未提供该指标' : '等待接入';
   const average = daily.length === 7 && daily.every(day => numeric(day.active_users))
-    ? daily.reduce((total, day) => total + day.active_users, 0) / 7 : null;
+    ? daily.reduce((total, day) => total + (day.active_users ?? 0), 0) / 7 : null;
   const active = kpis?.active_users;
   const hours = kpis?.treatment_hours;
   const events = kpis?.reported_events;

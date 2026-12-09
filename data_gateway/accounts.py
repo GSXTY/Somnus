@@ -38,7 +38,7 @@ def username(value):
 
 
 def password_bytes(value):
-    if not isinstance(value, str) or not 12 <= len(value) <= 128:
+    if not isinstance(value, str) or not 6 <= len(value) <= 128:
         raise invalid()
     try:
         value = value.encode('utf-8')

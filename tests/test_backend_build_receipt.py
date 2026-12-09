@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import build_electron
+from server.business_defaults import BUILD_INPUTS
 
 
 class BackendBuildReceiptTests(unittest.TestCase):
@@ -24,6 +25,10 @@ class BackendBuildReceiptTests(unittest.TestCase):
             frontend = root / 'page_design/web'
             frontend.mkdir(parents=True)
             (frontend / 'index.html').write_text('fixture')
+            for name in BUILD_INPUTS:
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((build_electron.ROOT / name).read_bytes())
             build = root / 'artifacts/build/electron'
             backend = build / 'backend/SomnusBackend'
             backend.mkdir(parents=True)
@@ -35,8 +40,15 @@ class BackendBuildReceiptTests(unittest.TestCase):
                 record = json.loads(receipt.read_text())
                 self.assertEqual(record['sourceVersion'], build_electron.APP_VERSION)
                 self.assertEqual(record['producer'], 'SomnusNext PyInstaller')
+                self.assertEqual(record['businessDefaultsHashes'], build_electron.business_default_input_hashes(root))
                 with patch.object(build_electron.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'PyInstaller')):
                     with self.assertRaises(subprocess.CalledProcessError):
+                        build_electron.build_backend()
+                self.assertFalse(receipt.exists())
+                def change_source(*args, **kwargs):
+                    (root / 'server/deployment/business-server.json').write_text('changed during freeze')
+                with patch.object(build_electron.subprocess, 'run', side_effect=change_source):
+                    with self.assertRaisesRegex(RuntimeError, 'changed during backend freeze'):
                         build_electron.build_backend()
                 self.assertFalse(receipt.exists())
 

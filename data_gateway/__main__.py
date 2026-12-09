@@ -47,7 +47,7 @@ def main(argv=None):
             accounts = Accounts(account_database)
             name = input('Administrator username (3-64 ASCII characters): ')
             display = input('Display name (blank uses username): ') or name
-            password = getpass.getpass('Administrator password (12-128 characters): ')
+            password = getpass.getpass('Administrator password (6-128 characters): ')
             confirm = getpass.getpass('Confirm password: ')
             if password != confirm:
                 parser.error('Passwords do not match.')

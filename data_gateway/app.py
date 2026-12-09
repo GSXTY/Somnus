@@ -267,7 +267,9 @@ def create_gateway(tokens, settings, *, sql_enabled=False, sql_tables=(), deep_s
     def workbench(request: Request):
         query = {key: request.query_params.getlist(key) for key in request.query_params}
         try:
-            if set(query) - {'source', 'model'} or any(len(values) != 1 for values in query.values()): raise ValueError()
+            if set(query) - {'source', 'model', 'days'} or any(len(values) != 1 for values in query.values()): raise ValueError()
+            from agent_core.dashboard_range import query_days
+            query_days(query)
             if query.get('source', ['live']) != ['live']: raise ValueError()
             model = query.get('model', ['all'])[0]
             if not isinstance(model, str) or not model.strip() or len(model) > 64 or any(ord(c) < 32 or ord(c) == 127 for c in model): raise ValueError()
