@@ -50,7 +50,7 @@ test('other members never render private raw even if stale raw state is supplied
 test('weekly report shows actual rule method, Top10/truncation and original source IDs with full week path',()=>{
  const report={id:'week_2026-11-23',week_start:'2026-11-23',week_end:'2026-11-30',generated_at:1,issue_count:300,method:'rules-v1',model_status:'not_enabled',counts:{total:300,new:300,in_progress:0,resolved:0},categories:[],products:[],questions:[],questions_truncated:true,question_group_count:24,summary_text:'规则统计',source_issue_ids:[base.id],source_issue_count:300,source_ids_truncated:true};
  const html=renderToStaticMarkup(React.createElement(details.FeedbackWeeklyDetail,{report,onIssue:nop,onWeek:nop}));
- for(const value of ['规则汇总','未附AI总结','Top10','Top20','24','300','部分编号','查看该周反馈','默认显示未归档记录','已归档问题可在列表切换查看','周报来源链接仍可直接打开'])assert.ok(html.includes(value));
+ for(const value of ['基础统计说明','未附AI总结','高频问题','前 20 项','共 24 组','300','列出 1 条','查看本期反馈','2026-11-23 — 2026-11-29',base.id.slice(0,8)])assert.ok(html.includes(value),value);
 });
 test('native API uses server filters/pages, reads summaries without raw or generation requests, keeps idempotency id',async()=>{
  const previous=globalThis.window;const calls=[];

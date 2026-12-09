@@ -38,7 +38,7 @@ export function FeedbackAiDraft({owner,revision,images,rawText,title,product,dis
   if(rawText.length>100000){setError('AI整理文本不能超过100000个字符，请缩短后重试');return;}
   const chosen=images.filter(image=>selected.includes(image.id));
   if(chosen.length&&!status.active_profile.vision){setError('当前模型不支持图片，请选择仅文本或联系管理员切换模型');return;}
-  if(!rawText.trim()&&!chosen.length){setError('请先填写私密原文或选择图片；标题仅用于提供上下文');return;}
+  if(!rawText.trim()&&!chosen.length){setError('请先填写原文或选择图片；标题仅用于提供上下文');return;}
   const token=++epoch.current,abort=new AbortController();control.current=abort;setBusy(true);
   timer.current=setTimeout(()=>{if(active.current&&ownerRef.current===owner&&epoch.current===token){invalidate();setError('AI整理超时，未自动重试；可手动再次整理');}},150000);
   try{const encoded=await aiImagePayload(chosen,abort.signal);if(!isCurrent(revision))return;const value=checkedAiResult(await feedbackApi.aiDraft({raw_text:rawText,title,product,images:encoded},abort.signal));if(active.current&&ownerRef.current===owner&&epoch.current===token&&!abort.signal.aborted&&!disabled&&isCurrent(revision))setResult(value);}
@@ -46,7 +46,7 @@ export function FeedbackAiDraft({owner,revision,images,rawText,title,product,dis
   finally{if(active.current&&ownerRef.current===owner&&epoch.current===token){clearTimeout(timer.current);setBusy(false);}}
  }
  return <section className="fb-ai" aria-label="AI整理草稿"><header><div><h3>AI整理草稿</h3><p>可选功能，手动填写始终可用。</p></div><span>{status?.enabled?status.active_profile?.label||'暂不可用':'未启用'}</span></header>
-  <p className="fb-ai-disclosure">点击“AI整理”会将本次私密原文、标题、产品及勾选图片发送到公司服务器，再交由所选模型服务商处理。不会自动发布反馈；请勿发送不必要的敏感信息。</p>
+  <p className="fb-ai-disclosure">点击“AI整理”会将本次原文、标题、产品及勾选图片发送到公司服务器，再交由所选模型服务商处理。不会自动发布反馈；请勿发送不必要的敏感信息。</p>
   {statusError&&<p className="fb-error" role="alert">AI暂不可用：{statusError} <button className="fb-button" disabled={busy} onClick={()=>void reloadStatus()}>重新检查</button></p>}
   {status&&!status.enabled&&<p className="fb-muted">服务器尚未配置可用AI，可继续手动填写。</p>}
   {images.length>0&&<fieldset disabled={busy||disabled||!status?.active_profile?.vision}><legend>本次发送的图片（最多4张，每张≤2MiB）</legend>{images.map((image,index)=><label className="fb-ai-image-choice" key={image.id}><input type="checkbox" checked={selected.includes(image.id)} disabled={image.file.size>AI_IMAGE_BYTES||(!selected.includes(image.id)&&selected.length>=4)} onChange={event=>{invalidate();manualSelection.current=true;setSelected(current=>event.target.checked?[...current,image.id]:current.filter(id=>id!==image.id));}}/><span>第{index+1}张 · {image.file.name}</span><small>{image.file.size>AI_IMAGE_BYTES?'超过AI单图限制，未发送':selected.includes(image.id)?'已选':'未选'}</small></label>)}</fieldset>}
