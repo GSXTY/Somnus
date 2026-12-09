@@ -207,7 +207,14 @@ test('lint diagnostics collect every failure as metadata without serializing sou
   assert.ok(!JSON.stringify(result).includes(secret));assert.ok(!JSON.stringify(result).includes('-----BEGIN'));
   const workflow=await readFile(new URL('../.github/workflows/beta-installer.yml',import.meta.url),'utf8');
   assert.ok(workflow.indexOf('node tools/beta_lint_report.mjs')<workflow.indexOf('node tools/build_beta_release.mjs stage'));
-  assert.ok(workflow.includes('/lint-report.json'));
+  assert.ok(workflow.includes("(Join-Path $env:RUNNER_TEMP 'beta-lint-report.json')"));
+  assert.ok(workflow.includes('${{ runner.temp }}/beta-lint-report.json'));
+  assert.ok(!workflow.includes("SOMNUS_BETA_OUTPUT 'lint-report.json'"));
+  // Diagnostics must not create the directory which NSIS requires to be fresh.
+  const nsisOutput=join(f.root,'beta-installer'),reportFile=join(f.root,'beta-lint-report.json');
+  await writeFile(reportFile,JSON.stringify(result));
+  assert.equal(existsSync(reportFile),true);
+  assert.equal(existsSync(nsisOutput),false);
 });
 const installedArchive=process.env.SOMNUS_RELEASE_REVIEW_ASAR||new URL('../app/resources/app.asar',import.meta.url);
 test('every installed reviewed ASAR exception is byte-bound and injected secret classes always fail',{skip:!existsSync(installedArchive)},async()=>{
