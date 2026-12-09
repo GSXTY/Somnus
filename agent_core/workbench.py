@@ -9,6 +9,7 @@ from datetime import datetime, time, timedelta
 import math
 
 from agent_core.analytics import SHANGHAI
+from agent_core.dashboard_range import query_days
 
 MODELS = ('YA70A20', 'YA70B20', 'YA70B25', 'YA70B30/YA70Pro', 'YA70LAB')
 # Independent synthetic upload counters (expected, received), not inferred
@@ -140,11 +141,12 @@ def _alerts(users, now):
     return alerts
 
 
-def dashboard(query, now=None, *, settings=None, aggregate_only=False):
+def _dashboard(query, now=None, *, settings=None, aggregate_only=False):
     source, model = _options(query)
+    range_days = query_days(query)
     now = _clock(now)
     yesterday = now.date()-timedelta(days=1)
-    period = dict(start_date=(yesterday-timedelta(days=6)).isoformat(), end_date=yesterday.isoformat(),
+    period = dict(start_date=(yesterday-timedelta(days=range_days-1)).isoformat(), end_date=yesterday.isoformat(),
                   kpi_date=yesterday.isoformat(), time_zone='Asia/Shanghai',
                   date_basis='演示上海自然日；真实后台业务日及字段口径待核实')
     scope = list(MODELS) if model == 'all' else [model]
@@ -160,6 +162,12 @@ def dashboard(query, now=None, *, settings=None, aggregate_only=False):
         )
         from agent_core.sql_access import SqlSettings
         settings = settings or SqlSettings.from_env()
+        family = model.lower() if model in (YA50_MODEL, *SNORE_SUMMARY_TABLES) else 'ya70'
+        base['product'] = dict(family=family, label=family.upper())
+        # Query generation time is not an ingestion watermark. None of these
+        # report tables currently prove that a business day is complete.
+        base['reporting'] = dict(completeness='unknown', source_updated_at=None, missing_days='unknown')
+        base['metric_basis'] = {}
         show_ya50 = YA50_TABLE in settings.allowed_tables and settings.driver == 'mysql'
         home_options = [dict(value=YA50_MODEL, label=YA50_MODEL)] if show_ya50 else []
         home_options.extend(snore_product_options(settings))
@@ -193,7 +201,7 @@ def dashboard(query, now=None, *, settings=None, aggregate_only=False):
         base['model_options'] = [*live_models, *home_options]
         if snore_product:
             try:
-                live = snore_product_snapshot(settings, now, model)
+                live = snore_product_snapshot(settings, now, model, days=range_days)
             except SummaryFieldsUnavailable as exc:
                 return unavailable(str(exc))
             except Exception:
@@ -207,11 +215,13 @@ def dashboard(query, now=None, *, settings=None, aggregate_only=False):
                         data_quality=reporting_quality(), alert_distribution=[], insights=[])
 
         if model == YA50_MODEL:
+            base['metric_basis'] = dict(active_users='users_with_usage', treatment_hours='user_day_max_minutes',
+                                        avg_ahi='user_day_mean_breath_event_index')
             base['period']['date_basis'] = '真实后台治疗报告日期（resp_statistics.record_date）'
             if not ya50_available(settings):
                 return unavailable('无法读取 YA50 治疗日报，请核对当前数据源的表和字段权限')
             try:
-                live = ya50_snapshot(settings, now)
+                live = ya50_snapshot(settings, now, days=range_days)
             except Exception:
                 return unavailable('YA50 治疗日报查询失败，请检查数据库连接和字段权限')
             base['source'] = dict(mode='live', connected=True, label='真实数据（RDS 只读）')
@@ -220,7 +230,9 @@ def dashboard(query, now=None, *, settings=None, aggregate_only=False):
                         fleet=dict(online=None, total=None, in_therapy=None, offline=None, latency_seconds=None),
                         data_quality=reporting_quality(), alert_distribution=[], insights=[])
 
-        live = snapshot(settings, now, model, aggregate_only=True) if aggregate_only else snapshot(settings, now, model)
+        live = snapshot(settings, now, model, aggregate_only=aggregate_only, days=range_days)
+        base['metric_basis'] = dict(active_users='reported_users', treatment_hours='reported_minutes_sum',
+                                    avg_ahi='report_mean_ahi', reported_events='unverified_reported_count_sum')
         base['source'] = dict(mode='live', connected=True, label='真实数据（RDS 只读）')
         base['model_scope'] = ([item['value'] for item in live_models] or ['all']) if model == 'all' else [model]
         base['period']['date_basis'] = '真实后台自然日（resp_statistics_ya70.recorde_date）'
@@ -228,15 +240,19 @@ def dashboard(query, now=None, *, settings=None, aggregate_only=False):
             '真实数据来自只读账号，查询范围遵循当前白名单。',
             '在线率、漏气判级与事件候选尚未接入真实来源，保持未知。',
             'AHI 为设备上报值，与工程候选事件不是同一口径，不作诊断依据。',
+            'YA70 人数按当日上报记录中的用户去重，不代表已经核验的有效使用人数；AHI 按报告记录算术平均。',
+            '日报完整性尚未确认；缺少某日汇总时保留未知。事件计数字段的包含关系尚待核对。',
         ]
         users = live['users']
         fleet = dict(online=None, total=live['devices_total'], in_therapy=None,
                      offline=None, latency_seconds=None)
+        reported_users = live['kpis']['active_users']['value']
+        reported_hours = live['kpis']['treatment_hours']['value']
+        hours_text = f'{reported_hours:g}' if reported_hours is not None else '未知'
         insights = [
             dict(kind='summary', title='昨日真实摘要',
-                 text=f"{yesterday.isoformat()}：{live['kpis']['active_users']['value']} 位活跃用户，"
-                      f"累计 {live['kpis']['treatment_hours']['value']:g} 小时，"
-                      f"{live['kpis']['reported_events']['value']} 次设备上报事件。",
+                 text=f"{yesterday.isoformat()}：上报用户 {reported_users if reported_users is not None else '未知'}，"
+                      f"累计上报 {hours_text} 小时；数据完整性尚未确认。",
                  evidence=[f'日期：{yesterday.isoformat()}', '来源：resp_statistics_ya70 聚合查询',
                            f'累计注册用户：{live["users_total"]} 人']),
             dict(kind='observation', title='观察变化，暂不归因',
@@ -256,7 +272,7 @@ def dashboard(query, now=None, *, settings=None, aggregate_only=False):
                                 sum(DEMO_REPORT_COUNTS[m][1] for m in scope), demo=True)
     indices = [int(user['id'].split('-')[1])-1 for user in users]
     days = []
-    for offset in range(7, -1, -1):
+    for offset in range(range_days, -1, -1):
         day = yesterday-timedelta(days=offset)
         contributions = [_daily_values(index, day) for index in indices]
         days.append(dict(date=day.isoformat(), active_users=sum(h>0 for h,_,_ in contributions),
@@ -293,6 +309,11 @@ def dashboard(query, now=None, *, settings=None, aggregate_only=False):
     return dict(base, kpis=kpis, daily=daily, users=users, alerts=alerts, data_quality=quality,
         fleet=dict(online=online, total=len(users), in_therapy=sum(u['state']=='therapy' for u in users),
                    offline=len(users)-online, latency_seconds=None), alert_distribution=distribution, insights=insights)
+
+
+def dashboard(query, now=None, *, settings=None, aggregate_only=False):
+    from agent_core.operations_overview import attach_operations
+    return attach_operations(_dashboard(query, now, settings=settings, aggregate_only=aggregate_only))
 
 
 def user_detail(user_id, query, now=None):
