@@ -35,6 +35,8 @@ def main():
     run(sys.executable, '-B', 'tools/prepare_dsh_source.py', '--check')
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_storage_paths', 'tests.test_dsh_source', 'tests.test_backend_build_receipt', 'tests.test_business_defaults', 'tests.test_deployment_sources', 'tests.test_source_layout')
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_detection_mcp', 'tests.test_decision_evidence', 'tests.test_expert_rhythm')
+    run(sys.executable, '-B', '-m', 'unittest', 'tests.test_account_password_policy',
+        'tests.test_account_password_policy_desktop')
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_dashboard_ranges',
         'tests.test_dashboard_product_semantics', 'tests.test_operations_overview',
         'tests.test_account_dashboard_routing', 'tests.test_gateway_account_dashboard')
