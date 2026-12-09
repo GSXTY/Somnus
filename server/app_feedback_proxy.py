@@ -10,12 +10,15 @@ from fastapi import APIRouter,Request
 from fastapi.responses import JSONResponse
 from server.business_connection import endpoint,NoRedirect
 from server.team_feedback import FeedbackClient,FeedbackError
+from server.feedback_user_context import ContextError
+from server.remote_data import AccountSqlError
 
 PREFIX='/api/assistant/app-feedback/v1'
 ROOTS={'overview','items','service-status','assignees'}
 ITEM=re.compile(r'items/[a-f0-9]{32}(?:/(raw|attachments|review|retry)(?:/[a-f0-9]{32})?)?\Z')
 
 def allowed_route(path,method):
+    if path=='user-context':return method=='POST'
     if path in ROOTS:return method=='GET'
     if re.fullmatch(r'items/[a-f0-9]{32}/handling',path):return method=='POST'
     if re.fullmatch(r'items/[a-f0-9]{32}/handling/events',path):return method=='GET'
@@ -60,6 +63,13 @@ def create_router(allowed):
             def send():
                 check();value,token,_=client._session()
                 viewer_scope=sha256((value['url']+'\n'+value['account_session']['user']['id']).encode()).hexdigest()
+                if path=='user-context':
+                    if pairs or request.headers.get('x-somnus-viewer-scope')!=viewer_scope:raise FeedbackError('settings_changed',409)
+                    from server.feedback_user_context import read_context
+                    from server.remote_data import AccountSqlRemoteData
+                    result=read_context(AccountSqlRemoteData(connection,gate),body,viewer_scope)
+                    check()
+                    return result,200
                 if request.method=='POST' and path.rsplit('/',1)[-1] in ('review','retry'):
                     if request.headers.get('x-somnus-viewer-scope')!=viewer_scope:
                         raise FeedbackError('settings_changed',409)
@@ -84,6 +94,6 @@ def create_router(allowed):
                 except (ValueError,RecursionError):raise FeedbackError('invalid_pipeline_response',502) from None
             result,status=await anyio.to_thread.run_sync(send)
             return JSONResponse(result,status_code=status,headers={'Cache-Control':'no-store','Pragma':'no-cache'})
-        except FeedbackError as error:
+        except (FeedbackError, ContextError, AccountSqlError) as error:
             return JSONResponse({'error':{'code':error.code,'message':error.code}},status_code=error.status,headers={'Cache-Control':'no-store'})
     return router

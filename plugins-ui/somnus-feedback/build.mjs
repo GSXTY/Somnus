@@ -55,7 +55,7 @@ if(options['--receipt']){
   const inputs=Object.fromEntries(await Promise.all(Object.keys(result.metafile.inputs).map(async name=>[relative(project,resolve(root,name)).split(sep).join('/'),createHash('sha256').update(await readFile(resolve(root,name))).digest('hex')])));
   const runtime={};for(const name of ['package.json','index.js','cordis.patch.yml','icon.svg','dist/client.js'])runtime[name]=createHash('sha256').update(await readFile(join(output,name))).digest('hex');
   await mkdir(dirname(options['--receipt']),{recursive:true});
-  await writeFile(options['--receipt'],JSON.stringify({plugin:'@local/somnus-feedback-plugin',sourceEntry:'plugins-ui/somnus-feedback/src/entry.tsx',localTestBanner:options['--local-test-banner']===true,previewMocksIncluded:false,inputs,runtime,clientSha256:hash},null,2)+'\n');
+  await writeFile(options['--receipt'],JSON.stringify({plugin:'@local/somnus-feedback-plugin',sourceEntry:'plugins-ui/somnus-feedback/src/entry.tsx',localTestBanner:options['--local-test-banner']===true,previewMocksIncluded:false,syntheticContextExampleIncluded:options['--local-test-banner']===true,inputs,runtime,clientSha256:hash},null,2)+'\n');
 }
 console.log(JSON.stringify({plugin:'@local/somnus-feedback-plugin',file:join(output,'dist/client.js'),
   bytes:Buffer.byteLength(wrapped),sha256:hash,inputs:Object.keys(result.metafile.inputs).length}));

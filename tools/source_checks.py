@@ -40,6 +40,9 @@ def main():
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_effective_retraction_independent',
         'tests.test_manual_delete_independent', 'tests.test_feedback_return_queue_independent',
         'tests.test_manual_feedback_workflow_acceptance')
+    # User context tests construct SQL fixtures; no live gateway/profile is accessed.
+    run(sys.executable, '-B', '-m', 'unittest', 'tests.test_feedback_user_context_independent',
+        'tests.test_feedback_user_context_edges_independent')
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_feedback_lifecycle_independent',
         'tests.test_manual_source_audit_independent')
     run('node', '--test', 'electron/dsh-config-bridge.test.cjs', 'electron/desktop-tray.test.cjs',
