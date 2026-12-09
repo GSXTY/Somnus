@@ -107,6 +107,14 @@ def create_gateway(tokens, settings, *, sql_enabled=False, sql_tables=(), deep_s
         if ai_service.accounts is not accounts:
             raise ValueError('Feedback AI requires the configured account service')
         app.include_router(create_feedback_ai_router(ai_service))
+    from data_gateway.app_feedback_pipeline.__main__ import enabled as app_pipeline_enabled, create_service as create_app_pipeline_service
+    app_pipeline = None
+    if app_pipeline_enabled():
+        app_pipeline = create_app_pipeline_service(accounts, settings, bootstrap_handling=True)
+        from data_gateway.direct_feedback_workflow import install_pipeline as install_direct_pipeline
+        install_direct_pipeline(app_pipeline)
+        from data_gateway.app_feedback_pipeline.routes import create_router as create_app_pipeline_router
+        app.include_router(create_app_pipeline_router(app_pipeline))
     if accounts is not None:
         from data_gateway.account_routes import create_router as create_account_router
         app.include_router(create_account_router(accounts))
@@ -121,6 +129,13 @@ def create_gateway(tokens, settings, *, sql_enabled=False, sql_tables=(), deep_s
         path = request.url.path
         if request.url.scheme != 'https':
             return _packet({'error': '未找到此网关接口。'}, 404)
+        if path.startswith('/api/app-feedback/v1'):
+            from data_gateway.app_feedback_pipeline.routes import method_allowed as app_pipeline_method
+            if not app_pipeline_method(path, request.method):
+                return _packet({'error': {'code': 'not_found', 'message': 'not_found'}}, 404)
+            if app_pipeline is None:
+                return _packet({'error': {'code': 'pipeline_not_enabled', 'message': 'pipeline_not_enabled'}}, 503)
+            return await call_next(request)
         if path.startswith('/api/feedback'):
             from data_gateway.feedback_routes import feedback_method
             if not feedback_method(path, request.method):

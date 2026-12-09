@@ -9,7 +9,7 @@ const require=createRequire(new URL('../../page_design/frontend/package.json',im
 const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 const compiledCore=await compileWorkbench();
 const manifest=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8'));
-const bundle=await readFile(new URL('./dist/client.js',import.meta.url),'utf8');
+const bundle=await readFile(process.env.SOMNUS_FEEDBACK_PLUGIN_ARTIFACT||new URL('./dist/client.js',import.meta.url),'utf8');
 
 function load(source,document){
   let descriptor;const network=[];

@@ -61,14 +61,16 @@ test('AI image choices enforce 4x2MiB and vision restriction; title alone does n
  action(tree,'AI整理');await settle();assert.equal(calls,1);assert.ok(nodes(h.render()).some(n=>n.props?.role==='alert'));
 });
 
-test('actual composer apply preserves private data, images, priority, assignee and upload intent; resets review',()=>{
- const h=harness(composerCode,'FeedbackComposer',{owner:'synthetic-ui-owner',people:[],onClose(){},async onDone(){}});
- // Composer effects are browser-only and do not perform AI or uploads until user action.
- const old=globalThis.document;globalThis.document={addEventListener(){},removeEventListener(){}};
- try{let tree=h.render();const ai=nodes(tree).find(n=>n.type?.name==='FeedbackAiDraft');const before=h.states[0];before.fields.raw_text='keep raw';before.fields.priority='P0';before.fields.assignee_id='assignee';before.reviewed=true;const attempt=before.attempt;
-  ai.props.onApply(response.draft);assert.equal(before.fields.raw_text,'keep raw');assert.equal(before.fields.priority,'P0');assert.equal(before.fields.assignee_id,'assignee');assert.equal(before.attempt,attempt);assert.equal(before.reviewed,false);assert.equal(before.fields.summary,response.draft.summary);
-  before.snapshot={...before.fields};ai.props.onApply({...response.draft,title:'must not replace'});assert.equal(before.fields.title,response.draft.title);
- }finally{h.close();globalThis.document=old;}
+test('native chat draft preserves human edits and stable intent until explicit confirmation',async()=>{
+ const helper=load(await compile('feedbackChatDraft.ts')),composer=load(composerCode);
+ const value={draft_ref:'fd_'+'a'.repeat(64),draft_scope:'b'.repeat(64),client_id:'chat_'+'c'.repeat(32),status:'prepared',draft:{description:'Synthetic reviewed issue',raw_text:'Synthetic original conversation',product:'YA70A'},warnings:[]};
+ const session=helper.seedChatFeedbackSession('synthetic-owner',value),attempt=session.attempt;
+ session.fields.priority='P0';session.fields.assignee_id='synthetic-assignee';session.tracker.description='Human edited description';session.reviewed=true;
+ helper.applyAuthoritativeChatSnapshot(session,value);
+ assert.equal(session.fields.priority,'P0');assert.equal(session.fields.assignee_id,'synthetic-assignee');assert.equal(session.attempt,attempt);assert.equal(session.attempt.clientId,value.client_id);assert.equal(session.attempt.issueId,undefined);assert.equal(session.tracker.description,'Human edited description');
+ const payload=helper.chatFeedbackSubmission({...session.fields,raw_text:'must not replace original'},value);
+ assert.equal(payload.raw_text,value.draft.raw_text);assert.equal(payload.ai_draft_ref,value.draft_ref);assert.equal(payload.expected_draft_scope,value.draft_scope);
+ assert.equal(composer.feedbackRejectionEditable('request_timeout'),false);assert.equal(composer.feedbackRejectionEditable('invalid_request'),true);
 });
 
 test('AI uses dedicated 12MiB request ceiling while ordinary issue creation retains 512KiB limit',async t=>{

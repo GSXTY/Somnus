@@ -9,7 +9,7 @@ import uuid
 from unittest.mock import patch
 
 from data_gateway.accounts import Accounts, AccountError
-from data_gateway.feedback import Feedback, RAW_LIMIT, SHANGHAI, week_bounds, previous_week
+from data_gateway.feedback import ISSUE_TYPES, Feedback, RAW_LIMIT, PUBLIC_LIMIT, SHANGHAI, week_bounds, previous_week
 from data_gateway.app import create_gateway
 from data_gateway.feedback_routes import create_router, packet
 from agent_core.sql_access import SqlSettings
@@ -40,6 +40,10 @@ class FeedbackTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.clock = [self.now]
         self.store = Feedback(Path(self.temp.name) / 'feedback.sqlite3', self.accounts, clock=lambda: self.clock[0])
+        # These synthetic dropdown choices are explicitly maintained by the fixture
+        # administrator; application create/edit never auto-registers new values.
+        self.store.options(self.admin,dict(options=dict(product_models=['A','B','Device A','YA50G','YA70','YA70A','YA70B'],
+            firmware_versions=['v1.2.3','v2.0.0'],issue_types=list(ISSUE_TYPES),modules=['M'],customer_tiers=['PRIVATE TIER'])))
 
     def body(self, **changes):
         return dict(client_id=uuid.uuid4().hex, title='Reviewed public question', summary='Public summary checked by submitter',
@@ -57,17 +61,20 @@ class FeedbackTests(unittest.TestCase):
             self.assertNotIn(PRIVATE, public); self.assertNotIn('private-customer-name', public)
             self.assertNotIn('raw_text', public); self.assertNotIn('source_name', public)
         self.assertTrue(self.store.issue(self.alice, issue['id'])['issue']['can_view_raw'])
-        self.assertFalse(self.store.issue(self.bob, issue['id'])['issue']['can_view_raw'])
+        self.assertTrue(self.store.issue(self.bob, issue['id'])['issue']['can_view_raw'])
         self.assertEqual(issue['category'], 'other')  # Private bug keywords cannot influence classification.
 
-    def test_raw_and_status_are_enforced_for_owner_admin_only(self):
+    def test_team_raw_read_legacy_status_blocked_and_owner_admin_workflow(self):
+        from tests.current_feedback_helpers import status
         ident = self.store.create(self.alice, self.body())['issue']['id']
-        self.error('forbidden', self.store.issue, self.bob, ident, raw=True)
-        self.error('forbidden', self.store.set_status, self.bob, ident, 'resolved')
+        self.assertIn(PRIVATE,self.store.issue(self.bob,ident,raw=True)['raw_text'])
+        self.error('workflow_upgrade_required', self.store.set_status, self.bob, ident, 'resolved')
         self.assertIn(PRIVATE, self.store.issue(self.alice, ident, raw=True)['raw_text'])
         self.assertIn(PRIVATE, self.store.issue(self.admin, ident, raw=True)['raw_text'])
-        self.assertEqual(self.store.set_status(self.alice, ident, 'in_progress')['issue']['status'], 'in_progress')
-        self.assertEqual(self.store.set_status(self.admin, ident, 'resolved')['issue']['status'], 'resolved')
+        status(self.store,self.alice,ident,'in_progress')
+        self.assertEqual(self.store.issue(self.alice,ident)['issue']['status'],'in_progress')
+        status(self.store,self.admin,ident,'resolved')
+        self.assertEqual(self.store.issue(self.admin,ident)['issue']['status'],'resolved')
 
     def test_owner_identity_is_not_accepted_from_request_and_legacy_cannot_authenticate(self):
         forged = self.body(); forged['owner_id'] = self.admin_user['id']
@@ -171,7 +178,7 @@ class FeedbackTests(unittest.TestCase):
                     value = route.endpoint(request=request, **child.get('path_params', {}))
                     return await value if inspect.isawaitable(value) else value
             raise AssertionError('Unknown route')
-        with patch('data_gateway.app.run_in_threadpool', direct), patch('data_gateway.feedback_routes.run_in_threadpool', direct):
+        with patch('data_gateway.app.run_in_threadpool', direct), patch('data_gateway.feedback_routes.run_in_threadpool', direct), patch('starlette.concurrency.run_in_threadpool', direct):
             coroutine = app.user_middleware[0].kwargs['dispatch'](request, next_handler)
             try: coroutine.send(None)
             except StopIteration as result: return result.value
@@ -186,9 +193,11 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         ident = json.loads(response.body)['issue']['id']
         self.assertEqual(self.request(app, '/api/feedback/issues/' + ident, token=self.bob).status_code, 200)
-        self.assertEqual(self.request(app, '/api/feedback/issues/' + ident + '/raw', token=self.bob).status_code, 403)
+        self.assertEqual(self.request(app, '/api/feedback/issues/' + ident + '/raw', token=self.bob).status_code, 200)
         self.assertEqual(self.request(app, '/api/feedback/issues/' + ident + '/raw', token=self.admin).status_code, 200)
         self.assertEqual(self.request(app, '/api/feedback/overview', token=self.bob, query=b'q=x&q=y').status_code, 400)
+        self.assertEqual(self.request(app,'/api/feedback/issues/'+ident+'/raw').status_code,401)
+        self.assertEqual(self.request(app,'/api/feedback/issues',method='POST',body=self.body()).status_code,401)
         huge = self.body(); huge['raw_text'] = 'x' * (513 * 1024)
         self.assertEqual(self.request(app, '/api/feedback/issues', method='POST', token=self.alice, body=huge).status_code, 413)
         for path, method in [('/api/feedback/unknown', 'GET'), ('/api/feedback/issues/' + ident + '/raw', 'POST'), ('/api/feedback/issues/', 'GET')]:
@@ -203,7 +212,7 @@ class FeedbackTests(unittest.TestCase):
         issue['author'].update(username='x' * 64, display_name='😀' * 80)
         response = packet(dict(items=[issue] * 10, total=20000, offset=0, limit=10))
         self.assertEqual(response.status_code, 200)
-        self.assertLessEqual(len(response.body), 65536)
+        self.assertLessEqual(len(response.body), PUBLIC_LIMIT)
 
 
 if __name__ == '__main__': unittest.main()
