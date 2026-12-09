@@ -8,6 +8,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {readArchive} from '../desktop/dsh_next/release-preview.mjs';
+import {verifyFrozenBusinessDefaults} from '../desktop/dsh_next/business-deployment.mjs';
 
 export const APP_ID='com.vvfly.somnusnext';
 export const RELEASE_REPOSITORY='GSXTY/Somnus-Releases';
@@ -49,7 +50,7 @@ export function allowedRuntimePath(name){
   if(SHELL.includes(name)||/^locales\/[^/]+\.pak$/.test(name))return true;
   if(/^resources\/(?:app\.asar|icon\.png|somnus\.ico|tray\.ico)$/.test(name))return true;
   if(/^resources\/app\.asar\.unpacked\/.+/.test(name))return true;
-  if(/^resources\/backend\/(?:SomnusBackend\.exe|_internal\/.+)$/.test(name))return true;
+  if(/^resources\/backend\/(?:SomnusBackend\.exe|somnus-backend-build\.json|_internal\/.+)$/.test(name))return true;
   if(/^resources\/runtime\/(?:versions\.json|bin\/.+|cli\/.+|primary-runtime\/(?:runtime\.json|dependencies\/(?:node|pnpm|python)\/.+))$/.test(name))return true;
   if(/^resources\/somnus\/[^/]+\.(?:cjs|mjs)$/.test(name)&&!name.includes('.test.'))return true;
   if(/^resources\/somnus\/runtime\/.+\.(?:cjs|mjs|json)$/.test(name)&&!name.includes('.test.'))return true;
@@ -138,7 +139,7 @@ export async function inventory(source){
     const name='resources/somnus/'+entry.name;if(entry.isSymbolicLink())throw new Error('Linked Host runtime');
     if(entry.isFile()&&allowedRuntimePath(name))result.push(name);
   }
-  for(const name of ['resources/app.asar','resources/backend/SomnusBackend.exe','resources/icon.png','resources/somnus.ico','resources/tray.ico',
+  for(const name of ['resources/app.asar','resources/backend/SomnusBackend.exe','resources/backend/somnus-backend-build.json','resources/icon.png','resources/somnus.ico','resources/tray.ico',
       'resources/runtime/versions.json','resources/runtime/primary-runtime/runtime.json'])
     if(existsSync(join(source,name)))result.push(name);
   return {files:[...new Set(result)].sort(),excluded};
@@ -146,6 +147,7 @@ export async function inventory(source){
 
 async function validatePayload(source,version){
   await physical(source);
+  await verifyFrozenBusinessDefaults(join(source,'resources/backend'));
   for(const name of [...SHELL,'locales','resources/app.asar','resources/backend/SomnusBackend.exe',
       'resources/runtime/bin','resources/runtime/versions.json','resources/runtime/cli',
       ...['runtime.json','dependencies/node','dependencies/pnpm','dependencies/python'].map(name=>'resources/runtime/primary-runtime/'+name)]){

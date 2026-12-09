@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
+import {createHash} from 'node:crypto';
+import {BUSINESS_DEFAULT_INPUTS} from './business-deployment.mjs';
 import { assertExternalWorkspace, assertWindowsRuntimePath, defaultWorkspace, inspectBackend, pnpmCommand, prepareWorkspace, runOwnedProcess, sourceTerminalSmokeScript } from './source-build.mjs';
 
 test('a build workspace must not overwrite either source tree', () => {
@@ -95,9 +97,20 @@ test('the backend must have a matching source-build receipt and cannot come from
   const record = join(backend, 'somnus-backend-build.json');
   await writeFile(record, JSON.stringify({ schemaVersion: 1, producer: 'SomnusNext PyInstaller', sourceVersion: 'wrong' }));
   await assert.rejects(inspectBackend(backend, '0.3.0-test'), /does not match/);
-  await writeFile(record, JSON.stringify({ schemaVersion: 1, producer: 'SomnusNext PyInstaller', sourceVersion: '0.3.0-test' }));
+  const hashes={};
+  for(const name of BUSINESS_DEFAULT_INPUTS){
+    const bytes=await readFile(new URL('../../'+name,import.meta.url));
+    hashes[name]=createHash('sha256').update(bytes).digest('hex');
+    await mkdir(join(directory,name,'..'),{recursive:true});await writeFile(join(directory,name),bytes);
+    if(name.startsWith('server/deployment/')){
+      await mkdir(join(backend,'_internal',name,'..'),{recursive:true});await writeFile(join(backend,'_internal',name),bytes);
+    }
+  }
+  await writeFile(record, JSON.stringify({ schemaVersion: 1, producer: 'SomnusNext PyInstaller', sourceVersion: '0.3.0-test', businessDefaultsHashes:hashes }));
   assert.equal(await inspectBackend(backend, '0.3.0-test'), await realpath(backend));
   assert.equal(await inspectBackend(backend, '0.3.0-test', directory), await realpath(backend));
+  await writeFile(join(backend,'_internal/server/deployment/business-server-v1.pem'),'changed');
+  await assert.rejects(inspectBackend(backend,'0.3.0-test',directory),/deployment resource differs/);
   const existing = join(directory, 'app/resources/backend');
   await mkdir(existing, { recursive: true });
   await assert.rejects(inspectBackend(existing, '0.3.0-test', directory), /Existing app/);

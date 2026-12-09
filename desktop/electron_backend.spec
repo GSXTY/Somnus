@@ -12,6 +12,7 @@ assets = {
     ),
     'plugins/respiratory': ('plugin.json', 'tools.py'),
     'skills/project-handoff': ('SKILL.md',),
+    'server/deployment': ('business-server.json', 'business-server-v1.pem'),
 }
 datas = [
     (str(ROOT / directory / item), str(Path(directory) / Path(item).parent))
