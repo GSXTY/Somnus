@@ -35,6 +35,8 @@ def main():
     run(sys.executable, '-B', 'tools/prepare_dsh_source.py', '--check')
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_storage_paths', 'tests.test_dsh_source', 'tests.test_backend_build_receipt', 'tests.test_deployment_sources', 'tests.test_source_layout')
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_detection_mcp', 'tests.test_decision_evidence', 'tests.test_expert_rhythm')
+    run(sys.executable, '-B', '-m', 'unittest', 'tests.test_account_password_policy',
+        'tests.test_account_password_policy_desktop')
     run('node', '--test', 'electron/dsh-config-bridge.test.cjs', 'electron/desktop-tray.test.cjs',
         'desktop/dsh_next/host/native-api-bridge.test.mjs', 'desktop/dsh_next/host/desktop-login.test.mjs',
         'desktop/dsh_next/host/internal-beta-updater.test.mjs', 'desktop/dsh_next/host/task-notifications.test.mjs',

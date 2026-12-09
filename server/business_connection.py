@@ -464,7 +464,7 @@ class BusinessConnection:
     def account_login(self, body):
         if set(body) != {'username', 'password'}: raise AccountError('invalid_credentials_request')
         username, password = body.get('username'), body.get('password')
-        if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{2,63}', username) or not isinstance(password, str) or not 12 <= len(password) <= 128 or len(password.encode('utf-8')) > 512:
+        if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{2,63}', username) or not isinstance(password, str) or not 6 <= len(password) <= 128 or len(password.encode('utf-8')) > 512:
             raise AccountError('invalid_credentials_request')
         with self.lock:
             value = self._read(); revision = self.revision
@@ -549,11 +549,11 @@ class BusinessConnection:
             data = {field: body[field]}; path = 'members/' + ident + '/' + action
             if field == 'active' and type(data[field]) is not bool: raise AccountError('invalid_member_request')
         else: raise AccountError('invalid_member_request')
-        if 'password' in data and (not isinstance(data['password'],str) or not 12 <= len(data['password']) <= 128 or len(data['password'].encode('utf-8')) > 512): raise AccountError('invalid_member_request')
+        if 'password' in data and (not isinstance(data['password'],str) or not 6 <= len(data['password']) <= 128 or len(data['password'].encode('utf-8')) > 512): raise AccountError('invalid_member_request')
         return self._account_request(path,data,admin=True)
 
     def account_password(self, body):
-        if set(body) != {'current_password','new_password'} or any(not isinstance(body[key],str) or not 12 <= len(body[key]) <= 128 or len(body[key].encode('utf-8')) > 512 for key in body):
+        if set(body) != {'current_password','new_password'} or any(not isinstance(body[key],str) or not 6 <= len(body[key]) <= 128 or len(body[key].encode('utf-8')) > 512 for key in body):
             raise AccountError('invalid_credentials_request')
         return self._account_request('password',body)
 
@@ -640,7 +640,7 @@ def create_router(allowed):
         'account_conflict': '操作冲突：请勿禁用自己，并至少保留一名活跃管理员。',
         'invalid_current_password': '当前密码不正确，请重新输入。',
         'login_rate_limited': '登录尝试过于频繁，请稍后再试。', 'settings_changed': '连接配置已改变，请重新操作。',
-        'invalid_credentials_request': '用户名需3–64位字母数字或_.-，密码需12–128字符。',
+        'invalid_credentials_request': '用户名需3–64位字母数字或_.-，密码需6–128字符。',
         'invalid_member_request': '成员信息无效，请检查用户名、角色和密码长度。',
         'tls_error': '证书验证失败，请检查服务器地址与可信证书。', 'timeout': '账号服务器连接超时。',
         'connection_failed': '无法连接账号服务器。', 'secure_storage_unavailable': 'Windows安全存储不可用。',

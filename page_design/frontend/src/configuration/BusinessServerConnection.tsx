@@ -1,3 +1,4 @@
+import {isValidPasswordLength} from '../shared/passwordPolicy';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Descriptions, Input, Modal, Select, Space, Tag } from 'antd';
 import { nativeFetch } from '../shared/nativeFetch.mjs';
@@ -78,10 +79,10 @@ export function BusinessServerConnection({ windowsDesktop }: { windowsDesktop?: 
         <div className="ac-group-heading"><h3>账号与安全</h3><p>管理登录状态与密码。</p></div>
           {signed&&user?<>
             <Space wrap><Button disabled={working||edited} onClick={()=>void run('/account/me',undefined,'账号状态已刷新')}>刷新账号</Button><Button danger disabled={working} onClick={()=>void run('/account/logout',{},'已退出账号')}>退出登录</Button></Space>
-            <div className="ac-password"><h4>修改登录密码</h4><p className="small-note">新密码为12–128个字符；修改后需重新登录。</p><Space direction="vertical" style={{width:'100%',marginTop:8}}>
+            <div className="ac-password"><h4>修改登录密码</h4><p className="small-note">新密码为6–128个字符；修改后需重新登录。</p><Space direction="vertical" style={{width:'100%',marginTop:8}}>
               <label>当前密码<Input.Password aria-label="当前密码" placeholder="当前密码" autoComplete="off" value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} disabled={working}/></label>
-              <label>新密码<Input.Password aria-label="新密码" placeholder="新密码（12–128字符）" autoComplete="new-password" value={ownPassword} onChange={e=>setOwnPassword(e.target.value)} disabled={working}/></label>
-              <Button type="primary" disabled={working||edited||!currentPassword||ownPassword.length<12||ownPassword.length>128} onClick={()=>void run('/account/password',{current_password:currentPassword,new_password:ownPassword},'密码已修改，所有旧登录已撤销，请重新登录')}>修改密码并退出</Button></Space></div>
+              <label>新密码<Input.Password aria-label="新密码" placeholder="新密码（6–128字符）" autoComplete="new-password" value={ownPassword} onChange={e=>setOwnPassword(e.target.value)} disabled={working}/></label>
+              <Button type="primary" disabled={working||edited||!currentPassword||!isValidPasswordLength(ownPassword)} onClick={()=>void run('/account/password',{current_password:currentPassword,new_password:ownPassword},'密码已修改，所有旧登录已撤销，请重新登录')}>修改密码并退出</Button></Space></div>
           </>:<Alert type="warning" showIcon message="登录已失效，请回到登录窗口重新验证账号。"/>}
           </section>
           {admin&&<section className="ac-group" hidden={section!=='members'} aria-label="成员管理"><div className="ac-group-heading"><h3>团队成员</h3><p>管理成员的登录权限。</p></div><Button disabled={working||edited} onClick={()=>void loadMembers()}>读取成员列表</Button>
@@ -91,9 +92,9 @@ export function BusinessServerConnection({ windowsDesktop }: { windowsDesktop?: 
             <details style={{marginTop:12}}><summary>创建成员</summary><Space direction="vertical" style={{width:'100%',marginTop:8}}>
               <label>用户名<Input aria-label="新成员用户名" maxLength={64} placeholder="3–64位ASCII字母、数字或_.-" value={newName} disabled={working} onChange={e=>setNewName(e.target.value)}/></label>
               <label>显示名称<Input aria-label="新成员显示名称" placeholder="显示名称" maxLength={80} value={displayName} disabled={working} onChange={e=>setDisplayName(e.target.value)}/></label>
-              <label>初始密码<Input.Password aria-label="新成员初始密码" placeholder="初始密码（12–128字符）" autoComplete="new-password" value={newPassword} disabled={working} onChange={e=>setNewPassword(e.target.value)}/></label>
+              <label>初始密码<Input.Password aria-label="新成员初始密码" placeholder="初始密码（6–128字符）" autoComplete="new-password" value={newPassword} disabled={working} onChange={e=>setNewPassword(e.target.value)}/></label>
               <label>成员角色<Select aria-label="新成员角色" value={newRole} disabled={working} onChange={setNewRole} options={[{value:'member',label:'成员'},{value:'admin',label:'管理员'}]}/></label>
-              <Button disabled={working||edited||!/^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$/.test(newName)||newPassword.length<12||newPassword.length>128} onClick={()=>void memberAction({action:'create',username:newName,display_name:displayName,password:newPassword,role:newRole})}>创建成员</Button>
+              <Button disabled={working||edited||!/^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$/.test(newName)||!isValidPasswordLength(newPassword)} onClick={()=>void memberAction({action:'create',username:newName,display_name:displayName,password:newPassword,role:newRole})}>创建成员</Button>
             </Space></details></section>}
 
       <section className="ac-group" aria-label="业务数据接入" hidden={section!=='connection'}>
@@ -133,8 +134,8 @@ export function BusinessServerConnection({ windowsDesktop }: { windowsDesktop?: 
       <Descriptions column={1} size="small" items={[{key:'status',label:'连接状态',children:<Tag color={!edited&&result?.online?'success':'default'}>{edited?'未保存':!result?'未测试':result.online?'连接成功':failures[result.code]||'连接失败'}</Tag>},{key:'routing',label:'数据路由',children:businessRoutingLabel(connection)}]}/>
       </Space></details>
       <p className="small-note">密码只用于当前请求，不保存。退出后将回到独立登录窗口。</p>
-      <Modal rootClassName="somnus-account-dialog" title={'重置密码：'+(reset?.display_name||reset?.username||'')} open={Boolean(admin&&reset)} confirmLoading={busy} okButtonProps={{disabled:!admin||resetPassword.length<12||resetPassword.length>128||edited}} onCancel={()=>{if(!busy){setReset(undefined);setResetPassword('');}}} onOk={()=>admin&&reset&&void memberAction({action:'password',id:reset.id,password:resetPassword})} destroyOnHidden>
-        <Input.Password aria-label="重置成员密码" autoComplete="new-password" placeholder="新密码（12–128字符）" value={resetPassword} disabled={busy} onChange={e=>setResetPassword(e.target.value)}/><p>会立即撤销该账号所有登录，请通过安全方式告知成员新密码。</p>
+      <Modal rootClassName="somnus-account-dialog" title={'重置密码：'+(reset?.display_name||reset?.username||'')} open={Boolean(admin&&reset)} confirmLoading={busy} okButtonProps={{disabled:!admin||!isValidPasswordLength(resetPassword)||edited}} onCancel={()=>{if(!busy){setReset(undefined);setResetPassword('');}}} onOk={()=>admin&&reset&&void memberAction({action:'password',id:reset.id,password:resetPassword})} destroyOnHidden>
+        <Input.Password aria-label="重置成员密码" autoComplete="new-password" placeholder="新密码（6–128字符）" value={resetPassword} disabled={busy} onChange={e=>setResetPassword(e.target.value)}/><p>会立即撤销该账号所有登录，请通过安全方式告知成员新密码。</p>
       </Modal>
     </Space>}
   </section>;

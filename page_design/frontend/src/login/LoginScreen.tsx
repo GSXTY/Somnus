@@ -1,3 +1,4 @@
+import {isValidPasswordLength} from '../shared/passwordPolicy';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LoginRequestError,canRetryLoginConnection,businessRoot, loginGateNotice, loginRequest, submitDesktopLogin, verifyDesktopLogin, type LoginConnection, type LoginGate } from './loginApi';
 import somnusMark from '../../../../electron/brand/somnus.png';
@@ -62,6 +63,7 @@ export function LoginScreen() {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (url !== connection?.url) { setError('服务器地址尚未保存，请展开服务器设置保存后再登录。'); return; }
+    if (!isValidPasswordLength(password)) { setError('密码需要 6–128 个字符。'); return; }
     const secret = password; setPassword('');
     void attempt(() => submitDesktopLogin(username, secret));
   }
@@ -102,10 +104,10 @@ export function LoginScreen() {
         <form onSubmit={submit} aria-label="Somnus 账号登录">
           <RecentAccountPicker accounts={recent} username={username} disabled={disabled} onChange={changeUsername} onSelect={value=>{changeUsername(value);passwordInput.current?.focus();}} onRemove={removeRecent}/>
           <div className="somnus-login-password-group"><label htmlFor="somnus-password">密码</label><div className="somnus-login-password-wrap">
-          <input ref={passwordInput} id="somnus-password" name="password" type={showPassword?'text':'password'} autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} disabled={disabled} minLength={12} maxLength={128} required placeholder="输入密码" />
+          <input ref={passwordInput} id="somnus-password" name="password" type={showPassword?'text':'password'} autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} disabled={disabled} minLength={6} maxLength={256} required placeholder="输入密码" />
           <button type="button" className="somnus-login-password-toggle" aria-label={showPassword?'隐藏密码':'显示密码'} aria-pressed={showPassword} disabled={disabled} onMouseDown={event=>event.preventDefault()} onClick={()=>{setShowPassword(value=>!value);passwordInput.current?.focus();}}>{showPassword?'隐藏':'显示'}</button></div></div>
           <p className="somnus-login-remember">仅记住成功登录的账号名，不保存密码。</p>
-          <button type="submit" className="somnus-login-primary" disabled={disabled || !connection?.url || !username || password.length < 12}>{busy ? '正在验证…' : '登录'}</button>
+          <button type="submit" className="somnus-login-primary" disabled={disabled || !connection?.url || !username || !isValidPasswordLength(password)}>{busy ? '正在验证…' : '登录'}</button>
         </form>
         {savedMatches && <button type="button" className="somnus-login-secondary" disabled={disabled} onClick={() => void attempt(verifyDesktopLogin)}>继续在线验证 @{connection?.account?.user?.username}</button>}
         <details className="somnus-login-help"><summary>忘记密码？</summary><p>请联系团队管理员重置密码。管理员重置后，使用新密码重新登录。</p></details>
