@@ -28,7 +28,7 @@ async function readJSON(url: string, signal: AbortSignal) {
   }
   return response.json();
 }
-export async function fetchDashboard(source: Source, model: string, signal: AbortSignal): Promise<Dashboard> {
+export async function fetchDashboard(source: Source, model: string, signal: AbortSignal, days: 7 | 14 | 30 = 7): Promise<Dashboard> {
   signal.throwIfAborted();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: () => void = () => {};
@@ -39,10 +39,15 @@ export async function fetchDashboard(source: Source, model: string, signal: Abor
       signal.addEventListener('abort', onAbort, { once: true });
     });
     const data = await Promise.race([
-      readJSON('/api/workbench?' + new URLSearchParams({ source, model }), signal), interrupted,
+      readJSON('/api/workbench?' + new URLSearchParams({ source, model, ...(days === 7 ? {} : { days: String(days) }) }), signal), interrupted,
     ]);
     signal.throwIfAborted();
-    return validateDashboard(data, source) as Dashboard;
+    const checked = validateDashboard(data, source) as Dashboard;
+    if (source === 'live' && checked.source.connected) {
+      const actual = Math.round((Date.parse(checked.period.end_date) - Date.parse(checked.period.start_date)) / 86400000) + 1;
+      if (actual !== days) throw new Error('服务器尚未支持所选周期，请先升级服务端；未用其他周期的数据代替。');
+    }
+    return checked;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', onAbort);

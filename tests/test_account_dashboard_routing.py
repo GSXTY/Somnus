@@ -101,6 +101,30 @@ class AccountDashboardRoutingTests(unittest.TestCase):
             with self.assertRaises(AccountSqlError):self.dashboard.request_dashboard(params)
         self.assertEqual(len(self.calls),1)
 
+    def test_range_is_bounded_and_forwarded_without_accepting_old_server_period(self):
+        from server.remote_data import dashboard_query
+        for invalid in ('0','8','31','07','',True,14,None):
+            with self.subTest(days=invalid),self.assertRaises(AccountSqlError):dashboard_query({'days':invalid})
+        response=self.drive(self.fixture.request('/api/workbench',query=b'days=14&days=30'))
+        self.assertEqual(response.status_code,400)
+        with patch.object(self.dashboard,'_failure') as failure:
+            with self.assertRaises(AccountSqlError) as caught:self.dashboard.request_dashboard({'days':'14'})
+            self.assertEqual(caught.exception.code,'feature_upgrade_required');failure.assert_not_called()
+        self.assertTrue(self.calls[-1].full_url.endswith('days=14'))
+        self.payload['period']['start_date']='2026-11-03'
+        packet=self.dashboard.request_dashboard({'days':'30'})
+        self.assertEqual(packet['period']['start_date'],'2026-11-03')
+
+    def test_old_server_range_rejection_does_not_invalidate_account_or_dashboard(self):
+        for status in (400,409,422):
+            self.fail=HTTPError('https://gateway.example/api/workbench',status,'PRIVATE',{},io.BytesIO(b'PRIVATE'))
+            with patch.object(self.dashboard,'_failure') as failure:
+                response=self.drive(self.fixture.request('/api/workbench',query=b'days=14'))
+                self.assertEqual(response.status_code,409)
+                self.assertEqual(json.loads(response.body)['error']['code'],'feature_upgrade_required')
+                failure.assert_not_called()
+            self.assertTrue(self.gate.status()['authenticated'])
+
     def test_http_errors_never_fall_back_to_local_database_or_demo(self):
         for status in (403,404,503):
             self.fail=HTTPError('https://gateway.example/api/workbench',status,'PRIVATE',{},io.BytesIO(b'PRIVATE_DSN'))
