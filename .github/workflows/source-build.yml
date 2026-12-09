@@ -105,4 +105,19 @@ jobs:
             ${{ env.SOMNUS_SOURCE_WORKSPACE }}/apps/desktop/.desktop-build/packaging-runs/*/*.jsonl
           if-no-files-found: ignore
 
-# Only reports are uploaded. No installer, application archive, tag, or Release is published.
+      # Only locked public Chromium build output is retained for exact-byte lint review.
+      - name: Preserve public DevTools lint review inputs
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-public-devtools-lint-review
+          path: |
+            ${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/resource-manifest.json
+            ${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/chunks/issues_manager-*.js
+            ${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/chunks/legacy-*.js
+            ${{ env.SOMNUS_SOURCE_WORKSPACE }}/packages/experimental/inspector/lib/devtools/entrypoints/lighthouse_worker/lighthouse_worker.js
+          if-no-files-found: ignore
+
+# Only reports and public lint-review inputs are uploaded. No installer, application archive, tag, or Release is published.
+

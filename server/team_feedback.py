@@ -92,7 +92,7 @@ def image_bytes(data, content_type, *, response=False):
 def _identity(value):
     """Bind transport results to the exact credential/config, not /me's revision writes."""
     session = value.get('account_session') or {}
-    return (value.get('url'), value.get('auth_mode'), value.get('certificate_pem'),
+    return (value.get('url'), value.get('auth_mode'), value.get('certificate_pem'), value.get('default_trust_version'),
             session.get('url'), session.get('token_encrypted'), session.get('expires_at'),
             json.dumps(session.get('user'), sort_keys=True, separators=(',', ':')))
 
@@ -446,10 +446,7 @@ class FeedbackClient:
         if expected_identity is not None and expected_identity != identity:
             raise FeedbackError('settings_changed', 409)
         try:
-            context = ssl.create_default_context()
-            if value.get('certificate_pem'):
-                certificate(value['certificate_pem'])
-                context.load_verify_locations(cadata=value['certificate_pem'])
+            context = self.connection.tls_context(value)
             url = endpoint(value['url']) + '/api/feedback/' + suffix
             if query:
                 url += '?' + urlencode(query)
