@@ -18,12 +18,14 @@ const require = createRequire(import.meta.url)
 // plugins-ui/somnus-home/build.mjs → 仓库根目录
 const pluginRoot = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(pluginRoot, '..', '..')
-const frontendNodeModules = join(repoRoot, 'page_design', 'frontend', 'node_modules')
+const frontendNodeModules = process.env.SOMNUS_FRONTEND_NODE_MODULES || join(repoRoot, 'page_design', 'frontend', 'node_modules')
 
 const esbuild = require(join(frontendNodeModules, 'esbuild'))
 
 const entry = join(pluginRoot, 'src', 'entry.tsx')
-const outDir = join(pluginRoot, 'dist')
+const outputFlag = process.argv.indexOf('--out-dir')
+if (outputFlag >= 0 && !process.argv[outputFlag + 1]) throw new Error('--out-dir requires a directory')
+const outDir = outputFlag >= 0 ? resolve(process.argv[outputFlag + 1]) : join(pluginRoot, 'dist')
 const outFile = join(outDir, 'client.js')
 
 console.log(`[somnus-home-plugin] entry: ${entry}`)

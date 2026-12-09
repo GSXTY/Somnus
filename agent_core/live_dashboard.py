@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from agent_core.sql_access import connect, SqlAccessError, SqlSettings
+from agent_core.dashboard_range import date_window
 
 DAY_LABELS = 'Asia/Shanghai'
 YA50_MODEL = 'YA50'
@@ -83,8 +84,9 @@ def snore_product_options(settings):
     ]
 
 
-def snore_product_snapshot(settings, now, model):
+def snore_product_snapshot(settings, now, model, *, days=7):
     """Aggregate the two confirmed summary schemas on their supported report dates."""
+    start, end = date_window(now, days)
     table = SNORE_SUMMARY_TABLES[model]
     if settings.driver != 'mysql' or table not in settings.allowed_tables:
         raise SummaryFieldsUnavailable(f'{model} 汇总表 {table} 尚未加入当前数据源白名单')
@@ -101,8 +103,6 @@ def snore_product_snapshot(settings, now, model):
         raise SummaryFieldsUnavailable(f'{model} 汇总表 {table} 缺少已确认的日期、用户、设备或鼾声次数字段')
     if column_types['record_date'] not in ('varchar', 'char', 'date'):
         raise SummaryFieldsUnavailable(f'{model} 汇总表 {table} 的 record_date 类型与已确认的日期字段不一致')
-    end = now.date() - timedelta(days=1)
-    start = end - timedelta(days=6)
     has_success_count = model == 'YA43' and column_types.get('success_count') in ('smallint', 'int', 'bigint')
     success_count = 'SUM(CASE WHEN success_count >= 0 THEN success_count END)' if has_success_count else 'NULL'
     rows = _rows(settings, f'''
@@ -113,19 +113,19 @@ def snore_product_snapshot(settings, now, model):
         WHERE record_date >= %s AND record_date < %s
               AND record_date REGEXP %s
         GROUP BY report_day ORDER BY report_day
-    ''', (start.isoformat(), now.date().isoformat(),
+    ''', (start.isoformat(), (end + timedelta(days=1)).isoformat(),
           '^[0-9]{4}-[0-9]{2}-[0-9]{2}($|[ T][0-9]{2}:[0-9]{2})'))
     by_day = {str(day): [int(value) if value is not None else None for value in values]
               for day, *values in rows}
-    dates = [(start + timedelta(days=offset)).isoformat() for offset in range(7)]
-    yesterday = by_day.get(end.isoformat(), [0, 0, 0, None, None])
+    dates = [(start + timedelta(days=offset)).isoformat() for offset in range(days)]
+    yesterday = by_day.get(end.isoformat(), [None, None, None, None, None])
     fields = [
         ('昨日汇总记录', '条', 0), ('昨日上报用户', '人', 1),
         ('昨日上报设备', '台', 2), ('昨日设备上报鼾声次数', '次', 3),
     ]
     if has_success_count:
         fields.append(('昨日设备上报成功次数', '次', 4))
-    trends = [('近7天 · 每日上报用户', '人', 1, 0), ('近7天 · 设备上报鼾声次数', '次', 3, None)]
+    trends = [(f'近{days}天 · 每日上报用户', '人', 1, None), (f'近{days}天 · 设备上报鼾声次数', '次', 3, None)]
     return dict(
         date_basis=f'后台汇总记录日期（{table}.record_date，ISO 日期）',
         home=dict(
@@ -149,8 +149,9 @@ def snore_product_snapshot(settings, now, model):
     )
 
 
-def ya50_snapshot(settings, now):
+def ya50_snapshot(settings, now, *, days=7):
     """Summarize only the approved YA50 daily reporting table."""
+    start, yesterday = date_window(now, days)
     has_index = True
     try:
         _rows(settings, 'SELECT breath_event_index FROM resp_statistics WHERE 1 = 0')
@@ -160,8 +161,6 @@ def ya50_snapshot(settings, now):
             raise
         has_index = False
 
-    yesterday = now.date() - timedelta(days=1)
-    start = yesterday - timedelta(days=6)
     index_expression = 'AVG(CASE WHEN breath_event_index >= 0 THEN breath_event_index END)' if has_index else 'NULL'
     rows = _rows(settings, f'''
         SELECT day, COUNT(*), ROUND(SUM(minutes) / 60.0, 1), ROUND(AVG(reported_index), 2)
@@ -177,11 +176,11 @@ def ya50_snapshot(settings, now):
     ''', (start.isoformat(), yesterday.isoformat()))
     by_day = {str(row[0]): row for row in rows}
     daily = []
-    for offset in range(7):
+    for offset in range(days):
         day = (start + timedelta(days=offset)).isoformat()
         row = by_day.get(day)
-        daily.append(dict(date=day, active_users=int(row[1]) if row else 0,
-                          treatment_hours=float(row[2]) if row else 0.0, event_count=None))
+        daily.append(dict(date=day, active_users=int(row[1]) if row else None,
+                          treatment_hours=float(row[2]) if row and row[2] is not None else None, event_count=None))
 
     activity = [day['active_users'] for day in daily]
     hours = [day['treatment_hours'] for day in daily]
@@ -189,9 +188,9 @@ def ya50_snapshot(settings, now):
     index_value = yesterday_row[3] if yesterday_row else None
     return dict(kpis={
         'active_users': dict(value=activity[-1], previous=activity[-2], trend=activity,
-                             label='昨日活跃用户', unit='人'),
+                             label='昨日使用至少1分钟的用户', unit='人'),
         'treatment_hours': dict(value=hours[-1], previous=hours[-2], trend=hours,
-                                label='昨日治疗时长', unit='小时'),
+                                label='昨日上报使用时长', unit='小时'),
         'reported_events': dict(value=None, previous=None, trend=[],
                                 label='昨日设备上报事件', unit='次'),
         'avg_ahi': dict(value=float(index_value) if index_value is not None else None,
@@ -204,13 +203,14 @@ def ya50_snapshot(settings, now):
         ])
 
 
-def snapshot(settings: SqlSettings, now, model='all', *, aggregate_only=False):
+def snapshot(settings: SqlSettings, now, model='all', *, aggregate_only=False, days=7):
     """Return KPI/daily/user data for the workbench live mode."""
-    yesterday = (now.date() - timedelta(days=1)).isoformat()
+    start_date, end_date = date_window(now, days)
+    yesterday = end_date.isoformat()
     scope = '' if model in ('all', '', None) else ' AND device_type = %s'
     scope_args = () if model in ('all', '', None) else (model,)
 
-    week_ago = (now.date() - timedelta(days=7)).isoformat()
+    week_ago = start_date.isoformat()
 
     active_today = _scalar(
         settings, 'SELECT COUNT(DISTINCT userid) FROM resp_statistics_ya70 WHERE recorde_date = %s' + scope, (yesterday, *scope_args)) or 0
@@ -235,13 +235,15 @@ def snapshot(settings: SqlSettings, now, model='all', *, aggregate_only=False):
         'GROUP BY recorde_date ORDER BY recorde_date', (week_ago, yesterday, *scope_args))
     by_day = {str(row[0]): row for row in daily_rows}
     daily = []
-    for offset in range(7, 0, -1):
-        day = (now.date() - timedelta(days=offset)).isoformat()
+    for offset in range(days):
+        day = (start_date + timedelta(days=offset)).isoformat()
         row = by_day.get(day)
+        # An absent report day is not evidence of zero use. No ingestion watermark
+        # is available, so preserve absence independently of a returned numeric 0.
         daily.append(dict(date=day,
-                          active_users=int(row[1]) if row else 0,
-                          treatment_hours=float(row[2]) if row else 0.0,
-                          event_count=int(row[3]) if row else 0))
+                          active_users=int(row[1]) if row else None,
+                          treatment_hours=float(row[2]) if row and row[2] is not None else None,
+                          event_count=int(row[3]) if row and row[3] is not None else None))
 
     users = []
     if not aggregate_only:
@@ -267,21 +269,21 @@ def snapshot(settings: SqlSettings, now, model='all', *, aggregate_only=False):
 
     trend = [item['active_users'] for item in daily]
     previous = trend[-2] if len(trend) > 1 else None
-    change = round((trend[-1] - previous) / previous * 100, 1) if previous else None
+    change = round((trend[-1] - previous) / previous * 100, 1) if previous and trend[-1] is not None else None
     avg_ahi = _scalar(settings, 'SELECT ROUND(AVG(ahi), 2) FROM resp_statistics_ya70 WHERE recorde_date = %s AND ahi IS NOT NULL' + scope,
                       (yesterday, *scope_args))
 
     kpis = {
-        'active_users': dict(value=int(active_today), previous=previous,
-                             trend=trend[-7:], label='昨日活跃用户', unit='人'),
-        'treatment_hours': dict(value=float(hours_today), previous=None,
+        'active_users': dict(value=int(active_today) if daily[-1]['active_users'] is not None else None, previous=previous,
+                             trend=trend[-7:], label='昨日上报用户', unit='人'),
+        'treatment_hours': dict(value=float(hours_today) if daily[-1]['treatment_hours'] is not None else None, previous=None,
                                 trend=[item['treatment_hours'] for item in daily][-7:],
-                                label='昨日治疗时长', unit='小时'),
-        'reported_events': dict(value=int(events_today), previous=None,
+                                label='昨日上报使用时长', unit='小时'),
+        'reported_events': dict(value=int(events_today) if daily[-1]['event_count'] is not None else None, previous=None,
                                 trend=[item['event_count'] for item in daily][-7:],
                                 label='昨日设备上报事件', unit='次'),
         'avg_ahi': dict(value=float(avg_ahi) if avg_ahi is not None else None, previous=None,
-                        trend=[], label='昨日平均 AHI', unit='次/小时'),
+                        trend=[], label='昨日设备上报 AHI 均值（按记录）', unit='次/小时'),
     }
     return dict(kpis=kpis, daily=daily, users=users, active_change=change,
                 users_total=int(users_total) if users_total is not None else None, devices_total=int(devices_total) if devices_total is not None else None)

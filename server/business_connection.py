@@ -109,7 +109,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class BusinessConnection:
-    def __init__(self, folder, *, protect=dpapi, opener=build_opener):
+    def __init__(self, folder, *, protect=dpapi, opener=build_opener, defaults=None):
         self.folder = Path(folder) / 'business-server'
         self.file = self.folder / 'connection.json'
         self.routing_file = self.folder / 'data-routing.json'
@@ -122,8 +122,17 @@ class BusinessConnection:
         self.routing_revision = 0
         self.last_data_test = None
         self.last_data_identity = None
+        self.defaults = defaults
+        # Outside business-server/: deleting connection.json or its directory must
+        # not silently turn an existing profile back into a first installation.
+        self.bootstrap_file = Path(folder) / 'business-server-initialized.json'
 
     def _read(self):
+        if self.defaults is not None:
+            self._bootstrap_defaults()
+        return self._read_raw()
+
+    def _read_raw(self):
         if linked(self.folder) or linked(self.file):
             raise ValueError('configuration_unavailable')
         if not self.file.exists():
@@ -134,16 +143,99 @@ class BusinessConnection:
             value = json.loads(self.file.read_text(encoding='utf-8'))
             if not isinstance(value, dict) or value.get('version') != 1:
                 raise ValueError
+            if 'url' in value:
+                endpoint(value['url'])
+            if 'default_trust_version' in value:
+                if (self.defaults is None or value['default_trust_version'] != self.defaults.version
+                        or value.get('url') != self.defaults.origin):
+                    raise ValueError
             return value
         except (OSError, ValueError):
             raise ValueError('configuration_unavailable') from None
+
+    def _bootstrap_defaults(self):
+        if linked(self.folder.parent) or linked(self.folder) or linked(self.file) or linked(self.bootstrap_file):
+            raise ValueError('configuration_unavailable')
+        if self.bootstrap_file.exists():
+            try:
+                if (self.bootstrap_file.stat().st_size > 1024
+                        or json.loads(self.bootstrap_file.read_text()) != {'version': 1}
+                        or not self.file.is_file()):
+                    raise ValueError
+            except (OSError, ValueError):
+                raise ValueError('configuration_unavailable') from None
+            return
+        existed = self.file.exists()
+        value = self._read_raw()  # Validate legacy data before creating any marker.
+        if not existed and self.folder.exists():
+            raise ValueError('configuration_unavailable')
+        changed = False
+        if not existed:
+            value = dict(version=1, url=self.defaults.origin, auth_mode='account',
+                         default_trust_version=self.defaults.version)
+            changed = True
+        elif (value.get('url') == self.defaults.origin
+              and not any(key in value for key in ('certificate_pem', 'certificate_sha256', 'certificate_name', 'default_trust_version'))):
+            # One-time upgrade for this origin only. Never replace an imported cert.
+            value['default_trust_version'] = self.defaults.version
+            changed = True
+        if changed:
+            self.defaults.certificate_pem()
+        self.folder.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with os.fdopen(os.open(self.bootstrap_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as stream:
+                json.dump({'version': 1}, stream)
+                stream.flush(); os.fsync(stream.fileno())
+        except FileExistsError:
+            # Another local process won first initialization; read its committed
+            # configuration, or fail closed while it is incomplete.
+            if not self.file.is_file():
+                raise ValueError('configuration_unavailable') from None
+            return
+        if changed:
+            try:
+                self._write(value)
+            except OSError:
+                raise ValueError('configuration_unavailable') from None
+
+    def _certificate_metadata(self, value):
+        if value.get('certificate_pem'):
+            digest = certificate(value['certificate_pem'])
+            if value.get('certificate_sha256') != digest:
+                raise ValueError('configuration_unavailable')
+            return dict(certificate_name=value.get('certificate_name', ''), certificate_sha256=digest)
+        if any(key in value for key in ('certificate_pem', 'certificate_sha256', 'certificate_name')):
+            # Legacy display metadata never establishes TLS trust or permits a
+            # fallback to the bundled certificate.
+            return dict(certificate_name=value.get('certificate_name', ''),
+                        certificate_sha256=value.get('certificate_sha256', ''))
+        if value.get('default_trust_version'):
+            return self.defaults.metadata()
+        return dict(certificate_name='', certificate_sha256='')
+
+    def tls_context(self, value):
+        """One transport policy for login, health, SQL, dashboard and feedback."""
+        context = ssl.create_default_context()
+        try:
+            self._certificate_metadata(value)
+            if not value.get('certificate_pem') and any(key in value for key in ('certificate_pem', 'certificate_sha256', 'certificate_name')):
+                raise ValueError('configuration_unavailable')
+            if value.get('certificate_pem'):
+                context.load_verify_locations(cadata=value['certificate_pem'])
+            elif value.get('default_trust_version'):
+                if (self.defaults is None or value.get('url') != self.defaults.origin
+                        or value['default_trust_version'] != self.defaults.version):
+                    raise ValueError('configuration_unavailable')
+                context.load_verify_locations(cadata=self.defaults.certificate_pem())
+        except (ValueError, OSError):
+            raise ssl.SSLError('business_server_trust_unavailable') from None
+        return context
 
     def status(self):
         with self.lock:
             value = self._read()
             return dict(url=value.get('url', ''), token_saved=bool(value.get('token_encrypted')),
-                        certificate_name=value.get('certificate_name', ''),
-                        certificate_sha256=value.get('certificate_sha256', ''),
+                        **self._certificate_metadata(value),
                         last_test=self.last_test, data_routing_enabled=self.routing_enabled(value),
                         data_routing=self.routing_status(value), auth_mode=value.get('auth_mode', 'legacy'),
                         account=self._account_status(value), recent_accounts=self._recent_accounts(value))
@@ -238,7 +330,7 @@ class BusinessConnection:
     @staticmethod
     def account_identity(value):
         session=value.get('account_session') or {}
-        return hashlib.sha256(json.dumps((value.get('url'),value.get('auth_mode'),value.get('certificate_pem'),
+        return hashlib.sha256(json.dumps((value.get('url'),value.get('auth_mode'),value.get('certificate_pem'),value.get('default_trust_version'),
             session.get('url'),session.get('token_encrypted'),session.get('expires_at'),session.get('user')),
             sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
@@ -356,6 +448,10 @@ class BusinessConnection:
             if value.get('url') != url:
                 value.pop('account_session', None)
                 value.pop('token_encrypted', None)
+                value.pop('default_trust_version', None)
+            if self.defaults is not None and url == self.defaults.origin and not value.get('certificate_pem'):
+                self.defaults.certificate_pem()
+                value['default_trust_version'] = self.defaults.version
             if token:
                 value['token_encrypted'] = base64.b64encode(self.protect(token.encode())).decode('ascii')
             value.update(version=1, url=url, auth_mode=mode)
@@ -371,6 +467,7 @@ class BusinessConnection:
                 raise ValueError('invalid_certificate')
             value = self._read()
             value.pop('account_session', None)
+            value.pop('default_trust_version', None)
             value.update(version=1, certificate_pem=pem, certificate_name=name, certificate_sha256=fingerprint)
             self._write(value)
             return self.status()
@@ -418,10 +515,7 @@ class BusinessConnection:
 
     def _remote_account(self, value, path, *, token=None, body=None):
         try:
-            context = ssl.create_default_context()
-            if value.get('certificate_pem'):
-                certificate(value['certificate_pem'])
-                context.load_verify_locations(cadata=value['certificate_pem'])
+            context = self.tls_context(value)
             headers = {'Accept': 'application/json'}
             if token: headers['Authorization'] = 'Bearer ' + token
             if body is not None: headers['Content-Type'] = 'application/json'
@@ -582,10 +676,7 @@ class BusinessConnection:
         except Exception:
             return dict(online=False, code='secure_storage_unavailable')
         try:
-            context = ssl.create_default_context()
-            if value.get('certificate_pem'):
-                certificate(value['certificate_pem'])
-                context.load_verify_locations(cadata=value['certificate_pem'])
+            context = self.tls_context(value)
             request = UrlRequest(endpoint(value['url']) + '/api/data-gateway/health',
                                  headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}, method='GET')
             opener = self.opener(ProxyHandler({}), HTTPSHandler(context=context), NoRedirect())
@@ -645,6 +736,8 @@ def create_router(allowed):
         'tls_error': '证书验证失败，请检查服务器地址与可信证书。', 'timeout': '账号服务器连接超时。',
         'connection_failed': '无法连接账号服务器。', 'secure_storage_unavailable': 'Windows安全存储不可用。',
         'configuration_incomplete': '请先保存服务器地址和证书。'}
+
+    messages['default_certificate_unavailable'] = '\u5185\u7f6e\u670d\u52a1\u5668\u8bc1\u4e66\u7f3a\u5931\u6216\u5df2\u635f\u574f\uff0c\u8bf7\u4fee\u590d\u5b89\u88c5\u6216\u8054\u7cfb\u7ba1\u7406\u5458'
 
     def store(request):
         if not getattr(request.app.state, 'business_connection_enabled', False) or not allowed(request, native=True):

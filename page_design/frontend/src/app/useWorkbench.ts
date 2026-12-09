@@ -8,8 +8,8 @@ const refreshIntervalMs = 60 * 60 * 1000;
 type Snapshot = { data: Dashboard; receivedAt: number };
 type RequestStatus = { key: string; loading: boolean; error: string; finishedAt?: number };
 
-export function useWorkbench(source: Source, model: string, auto: boolean) {
-  const key = `${source}|${model}`;
+export function useWorkbench(source: Source, model: string, auto: boolean, days: 7 | 14 | 30 = 7) {
+  const key = `${source}|${model}|${days}`;
   const snapshots = useRef(new Map<string, Snapshot>());
   const [request, setRequest] = useState<RequestStatus>();
   const [visible, setVisible] = useState(!document.hidden);
@@ -28,17 +28,18 @@ export function useWorkbench(source: Source, model: string, auto: boolean) {
     controller.current = abort;
     setRequest({ key, loading: true, error: '' });
     try {
-      const data = await fetchDashboard(source, model, abort.signal);
+      const data = await fetchDashboard(source, model, abort.signal, days);
       if (!gate.current.current(token)) return;
       const receivedAt = Date.now();
       snapshots.current.set(key, { data, receivedAt });
       setRequest({ key, loading: false, error: '', finishedAt: receivedAt });
     } catch (failure) {
       if (!gate.current.current(token) || abort.signal.aborted) return;
-      snapshots.current.delete(key);
+      // A failed refresh does not invalidate a previously received server
+      // snapshot. Keep its original timestamp and show the error beside it.
       setRequest({ key, loading: false, error: failure instanceof Error ? failure.message : '请求失败', finishedAt: Date.now() });
     }
-  }, [key, source, model]);
+  }, [key, source, model, days]);
 
   const reload = useCallback(() => load(true), [load]);
   const cancel = useCallback(() => {
