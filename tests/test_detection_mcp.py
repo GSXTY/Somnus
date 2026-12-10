@@ -213,8 +213,19 @@ class DetectionHandlerTests(unittest.TestCase):
         self.fail('Actual ASGI route missing: ' + path)
 
     def test_actual_asgi_upload_start_poll_result_evidence_and_scope_rejection(self):
-        self.assertEqual(len(self.lease['data_servers']), 2)
+        data_servers = self.lease['data_servers']
+        self.assertCountEqual([server['id'] for server in data_servers],
+                              ['database', 'text-to-sql', 'feedback-records'])
         token = self.lease['detection']['token']
+        data_tokens = [server['token'] for server in data_servers]
+        self.assertEqual(len(set([token, *data_tokens])), len(data_tokens) + 1)
+        for server in data_servers:
+            with self.subTest(data_server=server['id']):
+                self.assertRegex(server['token'], r'\A[a-f0-9]{64}\Z')
+                status, _ = self.request(self.base + '/mcp',
+                    headers={'Authorization': 'Bearer ' + server['token']},
+                    body={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
+                self.assertEqual(status, 403)
         headers = {'Authorization': 'Bearer ' + token, 'X-Somnus-Detection-Scope': 'session-a'}
         upload = dict(headers, **{'X-Somnus-Resource-Id': RESOURCE, 'X-Somnus-File-Name': 'synthetic.csv', 'X-Somnus-File-Bytes': str(len(PAYLOAD))})
         self.assertEqual(self.request(self.base + '/resources', headers=upload, data=PAYLOAD)[0], 200)
