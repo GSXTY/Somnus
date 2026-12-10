@@ -37,6 +37,20 @@ Operational details: All generated_at/reviewed_at/last_*_at/next_retry_at/heartb
 
 Provider401/403 is a durable configuration halt, not a periodic paid retry: pending jobs pause until the server active profile id/endpoint/model/credential changes. Only a private digest is retained in the pipeline database; it is excluded from API status, logs and public profile. Source synchronization continues during this halt. Previous failed jobs still require audited administrator retry within the two-attempt budget.
 
+## Optional display hints (compatible with schema 1)
+
+Items and details add optional `presentation={version:1,language,duplicate}`. The top-level API and SQLite schema stay at version 1; existing clients may ignore the additional fields. No source, analysis, handling or historical record is rewritten. No read invokes a model or schedules a job. Internal-account marking is not part of this feature and no private account list is read.
+
+`language` is a conservative label from the complete original text: `zh` (Chinese characters), `en` (ASCII English letters), `other` (another script or mixed scripts), `unknown` (no letters). Punctuation and digits do not establish a language. It is not the account language, a simplified/traditional distinction, or a semantic language classifier. Lists may filter these labels locally on the current page only; overview and weekly report statistics retain their existing scope.
+
+`/items` adds `presentation={version:1,duplicate_scope:"current_page",language_method:"text_script_rules"}`. An item's optional `duplicate={key,count}` is supplied only when two or more records on that response page have the same nonempty UID and the same full original content after whitespace normalization. Case and punctuation remain significant; empty UIDs and blank content are never grouped. The key is an opaque SHA256 digest, not the original content. Detail alone has `duplicate:null`; no total-library duplicate count or deduplication percentage is inferred. Optional folding defaults off and must preserve access to every item's own handling state, owner and history. Page changes can therefore change these hints.
+
+Original timestamps remain original source strings. The UI renders them to minutes with the documented Asia/Shanghai source timezone; generated epoch timestamps use the same display timezone. Screenshot references continue to return `awaiting_configuration`; counts and reference entries remain available without fabricated thumbnails. Device associations remain unverified historical bindings and do not establish a device at feedback time.
+
+Synthetic regression: `python -B -m unittest tests.test_app_feedback_presentation tests.test_app_feedback_server_pipeline`. This is source validation, not evidence of live server deployment.
+
+Chinese title/summary requests now record `app-classify-zh-1` as their display policy without changing classification job identity. Historical non-Chinese AI results may receive an explicitly budgeted, append-only `app-display-zh-1` translation in a dedicated sidecar. Reads project only current-result/current-source translations, with `analysis.display_translation` provenance; manual reviews always take precedence. Details and operating limits are in [APP_FEEDBACK_CHINESE_DISPLAY.md](APP_FEEDBACK_CHINESE_DISPLAY.md). No GET schedules or purchases translation.
+
 
 ## Parser compatibility revision R3
 

@@ -45,7 +45,8 @@ class DeploymentSourceTests(unittest.TestCase):
                                'manual_feedback_workflow', 'direct_feedback_workflow',
                                'feedback_lifecycle', 'manual_feedback_deletion'):
                     self.assertIn('app/data_gateway/' + module + '.py', names)
-                for module in ('__init__', '__main__', 'store', 'sync', 'classification', 'service', 'routes', 'handling'):
+                for module in ('__init__', '__main__', 'store', 'sync', 'classification', 'service', 'routes', 'handling',
+                               'presentation', 'translation', 'translation_store'):
                     self.assertIn('app/data_gateway/app_feedback_pipeline/' + module + '.py', names)
                 self.assertIn('app/agent_core/sql_cache.py', names)
                 self.assertIn('app/agent_core/dashboard_range.py', names)
@@ -55,7 +56,7 @@ class DeploymentSourceTests(unittest.TestCase):
             app = Path(temporary) / 'isolated/app'
             # Actual import and middleware proof from the ZIP, with synthetic settings.
             env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONPATH=str(app))
-            imports = subprocess.run([sys.executable, '-c', 'import data_gateway.__main__, data_gateway.accounts, data_gateway.feedback, data_gateway.feedback_ai, data_gateway.feedback_ai_routes, data_gateway.feedback_images, data_gateway.feedback_lifecycle, data_gateway.manual_feedback_deletion, data_gateway.app_feedback_pipeline.__main__, data_gateway.app_feedback_pipeline.routes, agent_core.sql_cache, agent_core.dashboard_range, agent_core.operations_overview'], cwd=app, env=env, capture_output=True, text=True, timeout=30)
+            imports = subprocess.run([sys.executable, '-c', 'import data_gateway.__main__, data_gateway.accounts, data_gateway.feedback, data_gateway.feedback_ai, data_gateway.feedback_ai_routes, data_gateway.feedback_images, data_gateway.feedback_lifecycle, data_gateway.manual_feedback_deletion, data_gateway.app_feedback_pipeline.__main__, data_gateway.app_feedback_pipeline.routes, data_gateway.app_feedback_pipeline.presentation, data_gateway.app_feedback_pipeline.translation, data_gateway.app_feedback_pipeline.translation_store, agent_core.sql_cache, agent_core.dashboard_range, agent_core.operations_overview'], cwd=app, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(imports.returncode, 0, imports.stderr)
             result = subprocess.run([sys.executable, 'smoke_check.py'], cwd=app, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
