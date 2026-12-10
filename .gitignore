@@ -30,6 +30,8 @@ page_design/web/
 /viewer-restart.stdout.tmp
 /tools/cloudflared.exe
 /app/
+# Copy of app/ used as an isolated local test bench; never a build input.
+/app-test/
 /desktop/dsh_next/upstream/app.asar
 
 # Independent Git metadata for this checkout (the old .git points to another project).
