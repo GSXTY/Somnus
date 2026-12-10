@@ -194,6 +194,10 @@ class PipelineService:
                     changes['assignee']={'from':owner(old),'to':owner(new)}
                 items.append(dict(id=row['id'],version=row['version'],action=row['action'],actor=dict(id=row['actor_id'],username=row['actor_username'],display_name=row['actor_display_name']),old_status=old['status'],new_status=new['status'],note=row['note'],reason=row['reason'],resolution=new['resolution'],closed_reason=new['closed_reason'],source_hash=row['source_hash'],meaningful=bool(row['meaningful']),created_at=row['created_at'],operation_id=row['operation_id'],changes=changes))
         return dict(workflow_version=1,id=ident,total=total,offset=offset,limit=limit,items=items)
+    def operation_records(self, params=None, actor=None):
+        from .operation_queries import query
+        return query(self, params, actor)
+
     def handling_operation(self,ident,operation_id,actor):
         if not isinstance(operation_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{16,100}',operation_id):raise PipelineError('invalid_operation_id')
         with self.read_db() as db:

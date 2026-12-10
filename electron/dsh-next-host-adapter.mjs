@@ -9,6 +9,7 @@ const CONVERSATION = /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{1
 const DATA_VARIABLES = new Map([
   ['database', 'DSH_SOMNUS_NEXT_DATABASE_TOKEN'],
   ['text-to-sql', 'DSH_SOMNUS_NEXT_TEXT_TO_SQL_TOKEN'],
+  ['feedback-records', 'DSH_SOMNUS_NEXT_FEEDBACK_RECORDS_TOKEN'],
 ]);
 const DATA_ENTRY_IDS = new Set([...DATA_VARIABLES.keys()].map(name => 'somnus-' + name));
 const MCP_CONNECTOR = '@deepseek-ai/dsh-mcp-client';
@@ -107,7 +108,7 @@ export async function prepareSomnusHost({ origin, token, legacyProfileDir, impor
   try {
     const credentials = new Set(lease.provider ? [lease.provider.token] : []);
     const ids = new Set();
-    if (!Array.isArray(lease.data_servers) || lease.data_servers.length !== DATA_VARIABLES.size ||
+    if (!Array.isArray(lease.data_servers) || ![2, 3].includes(lease.data_servers.length) ||
         !boundedInteger(lease.subagents?.maxDepth, 0, 3) || !boundedInteger(lease.subagents?.maxActiveSubagents, 1, 8)) {
       throw new Error('Somnus returned an invalid Host capability');
     }
@@ -132,6 +133,7 @@ export async function prepareSomnusHost({ origin, token, legacyProfileDir, impor
         '          Authorization: !!js ' + JSON.stringify("'Bearer ' + process.env." + key),
       ]);
     }
+    if (!ids.has('database') || !ids.has('text-to-sql')) throw new Error('Somnus returned an invalid Host capability');
     const detectionRows = [];
     if (lease.detection !== undefined) {
       if (lease.detection?.version !== 1 || !TOKEN.test(lease.detection.token ?? '') || credentials.has(lease.detection.token)) {

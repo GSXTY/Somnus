@@ -14,7 +14,7 @@ from server.feedback_user_context import ContextError
 from server.remote_data import AccountSqlError
 
 PREFIX='/api/assistant/app-feedback/v1'
-ROOTS={'overview','items','service-status','assignees'}
+ROOTS={'overview','items','service-status','assignees','operation-records'}
 ITEM=re.compile(r'items/[a-f0-9]{32}(?:/(raw|attachments|review|retry)(?:/[a-f0-9]{32})?)?\Z')
 
 def allowed_route(path,method):
