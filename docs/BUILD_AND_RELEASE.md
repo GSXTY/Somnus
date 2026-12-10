@@ -59,4 +59,6 @@ python -B build_electron.py --next-extracted C:\build-inputs\dsh-next --next-ins
 5. 用户明确需要分发时，再对已验收的 **Next staging 目录**制作 NSIS 安装程序。应使用 electron-builder 的 `--prepackaged` 路径，并单独核对 Next 的 appId `com.vvfly.somnusnext`、安装/卸载、升级和用户数据目录。现有默认配置仍包含旧 appId，此次没有新增或验证安装包配方，不能直接把默认配置当作已验证的 Next 发布流水线。
 6. 测试安装/升级后生成 SHA-256、记录源码提交和上游版本、整理发布说明；经项目负责人授权再创建 tag、上传到 `GSXTY/Somnus-Releases`。源码同步到 `GSXTY/Somnus` 不等于发布安装包。
 
-GitHub 的 `Source checks` 运行源码回归；涉及源码构建的 PR 还会触发 `Source compilation`，在隔离环境生成供验证的程序目录并只上传报告。PR、合并和 tag 都不会自动制作或发布安装包。以后要启用发布自动化，需单独 PR 实现上述 Next 分发流程，并验收后启用。
+GitHub 的 `Source checks` 运行源码回归；涉及源码构建的 PR 还会触发 `Source compilation`，在隔离环境生成供验证的程序目录并只上传报告。PR 与合并都不会自动制作或发布安装包。
+
+发布自动化只由显式 tag 触发：推送形如 `v0.3.0-beta.11` 的 tag 后，`Beta installer` 先校验 tag 与 `electron/package.json` 的 `version` 完全一致，再构建、校验，然后以 prerelease 形式把 `Somnus-Setup-<version>-windows-x64.exe` 和 `.sha256` 上传到 `GSXTY/Somnus-Releases`；`prerelease` 由版本是否带 `-` 决定，因为内测客户端的 `internal-beta-updater.mjs` 会拒绝不一致的发布。手动运行仍只产出 artifact，不建 Release。跨仓库上传需要对 `GSXTY/Somnus-Releases` 有写权限的 `RELEASES_TOKEN` secret，未配置时发布 job 会明确失败。
