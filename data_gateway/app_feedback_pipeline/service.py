@@ -9,6 +9,8 @@ from datetime import date,datetime,timedelta
 from zoneinfo import ZoneInfo
 from contextlib import contextmanager
 from . import handling as human
+from .presentation import item_presentation,mark_page_duplicates
+from .translation_store import project as project_translation
 from .store import MODULES,TYPES,STATES,SCOPE_FROM,TAXONOMY,PROMPT,PipelineError,canonical,digest
 from .sync import sync
 from .classification import PARSER_VERSION,VALIDATION_ERRORS,public_diagnostics
@@ -128,8 +130,9 @@ class PipelineService:
         return None if row is None else dict(id=row['id'],username=row['username'],display_name=row['display_name'],active=bool(row['active']))
     def make_item(self,row,*,full=False,actor=None,enabled=False,resolve_owner=True):
         value=item_dto(row,full=full);current=human.current_from_row(row)
+        value['presentation']=item_presentation(json.loads(row['raw_json']))
         value['handling']=human.dto(current,actor,row['current_hash'],owner=self.account_info(current['assignee_id']) if resolve_owner else None,enabled=enabled)
-        return value
+        return project_translation(value,self.store.database)
     def hydrate_owner(self,item):
         owner=item.get('handling',{}).get('assignee')
         if owner:
@@ -276,8 +279,9 @@ class PipelineService:
             rows=db.execute(human.current_sql(CURRENT_SQL,db)+'SELECT * FROM current'+where+' ORDER BY feedback_date DESC,CAST(source_id AS INTEGER) DESC LIMIT ? OFFSET ?',(*values,limit,offset)).fetchall()
             items=[self.make_item(row,actor=actor,enabled=self.handling_available(db),resolve_owner=False) for row in rows]
             available=self.handling_available(db)
+        mark_page_duplicates(items,rows)
         for item in items:self.hydrate_owner(item)
-        return dict(schema_version=1,scope=dict(SCOPE),total=total,offset=offset,limit=limit,items=items,**self.workflow_meta(actor,available))
+        return dict(schema_version=1,scope=dict(SCOPE),total=total,offset=offset,limit=limit,items=items,presentation=dict(version=1,duplicate_scope='current_page',language_method='text_script_rules'),**self.workflow_meta(actor,available))
     def row(self,ident):
         if not isinstance(ident,str) or not re.fullmatch('[a-f0-9]{32}',ident):raise PipelineError('not_found',404)
         with self.read_db() as db:row=db.execute(human.current_sql(CURRENT_SQL,db)+'SELECT * FROM current WHERE id=? AND feedback_date>=?',(ident,SCOPE_FROM)).fetchone()

@@ -1,0 +1,12 @@
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {mkdir,writeFile,readFile} from 'node:fs/promises';
+import {resolve,join} from 'node:path';
+import {createServer} from 'node:http';
+const require=createRequire(import.meta.url),esbuild=require('esbuild');
+const output=process.argv[2];if(!output)throw Error('Provide an absolute scratch output directory');
+const dir=resolve(output);await mkdir(dir,{recursive:true});
+await esbuild.build({entryPoints:[fileURLToPath(new URL('./app-feedback-content-preview.tsx',import.meta.url))],bundle:true,outfile:join(dir,'preview.js'),platform:'browser',format:'iife',jsx:'automatic',nodePaths:(process.env.NODE_PATH||'').split(';').filter(Boolean),define:{__SOMNUS_LOCAL_FEEDBACK_TEST__:'false'},logLevel:'warning'});
+await writeFile(join(dir,'index.html'),'<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>App 反馈内容验收</title><link rel="stylesheet" href="/preview.css"><body style="margin:0;background:#f5f8f6"><div id="root"></div><script src="/preview.js"></script></body></html>');
+const server=createServer(async(req,res)=>{const file=req.url==='/'?'index.html':req.url==='/preview.js'?'preview.js':req.url==='/preview.css'?'preview.css':null;if(!file){res.writeHead(404);res.end();return;}try{res.setHeader('content-type',file.endsWith('.js')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');res.end(await readFile(join(dir,file)));}catch{res.writeHead(500);res.end();}});
+server.listen(0,'127.0.0.1',()=>console.log('Synthetic component preview: http://127.0.0.1:'+server.address().port));
