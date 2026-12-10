@@ -2211,10 +2211,11 @@ class AssistantService:
                 lease = company_runtime.ModelLease(config, dict(options, subagents=subagents))
             ident, cancel = uuid.uuid4().hex, threading.Event()
             runtimes = {}
+            running = threading.BoundedSemaphore(4)
+            runtimes = {server_id: WebDataMcp(remote_data, cancel, server_id, running)
+                        for server_id in DATA_MCP_NAMES}
             if data_available(remote_data):
-                running = threading.BoundedSemaphore(4)
-                runtimes = {server_id: WebDataMcp(remote_data, cancel, server_id, running)
-                            for server_id in (None, *DATA_MCP_NAMES)}
+                runtimes[None] = WebDataMcp(remote_data, cancel, None, running)
             previous = self.company_web_runtime
             if previous:
                 previous[1].set()
@@ -2224,7 +2225,7 @@ class AssistantService:
                     **({'api': 'openai-completions'} if personal else {}),
                     data_servers=[{'id': server_id, 'token': runtimes[server_id].token}
                                   for server_id in DATA_MCP_NAMES if server_id in runtimes],
-                    **({'data': {'token': runtimes[None].token, 'available': True}} if runtimes else {}))
+                    **({'data': {'token': runtimes[None].token, 'available': True}} if None in runtimes else {}))
 
     def stop_company_web_runtime(self, ident):
         with self.lock:

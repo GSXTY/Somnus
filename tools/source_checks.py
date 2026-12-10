@@ -40,6 +40,9 @@ def main():
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_effective_retraction_independent',
         'tests.test_manual_delete_independent', 'tests.test_feedback_return_queue_independent',
         'tests.test_manual_feedback_workflow_acceptance')
+    run(sys.executable, '-B', '-m', 'unittest', 'tests.test_feedback_operation_mcp', 'tests.test_feedback_formal_compat', 'tools.test_feedback_test_overlay')
+    run(sys.executable, '-B', 'deploy/gateway-linux/feedback-operations-v1/test_package.py')
+    run('node', '--test', 'electron/feedback-mcp-registration.test.cjs', 'electron/dsh-next-host-adapter.test.cjs', 'electron/acp-dsh-web-model.test.cjs')
     # User context tests construct SQL fixtures; no live gateway/profile is accessed.
     run(sys.executable, '-B', '-m', 'unittest', 'tests.test_feedback_user_context_independent',
         'tests.test_feedback_user_context_edges_independent')
