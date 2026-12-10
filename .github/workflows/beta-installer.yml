@@ -209,8 +209,19 @@ jobs:
           foreach ($file in @($exe, $digest)) {
             $name = [IO.Path]::GetFileName($file)
             $url = "$upload?name=$([uri]::EscapeDataString($name))"
-            Invoke-RestMethod -Method Post -Uri $url -Headers $headers `
-              -ContentType 'application/octet-stream' -InFile $file | Out-Null
+            # curl.exe streams the installer instead of buffering a few hundred MB
+            # in memory, and it fails loudly on a non-2xx upload. Run from the
+            # folder and pass a bare file name so no backslash reaches curl.
+            Push-Location $folder
+            try {
+              & curl.exe -sS --fail-with-body -X POST $url `
+                -H "Authorization: Bearer $env:RELEASES_TOKEN" `
+                -H 'Accept: application/vnd.github+json' `
+                -H 'X-GitHub-Api-Version: 2022-11-28' `
+                -H 'Content-Type: application/octet-stream' `
+                --data-binary "@$name"
+              if ($LASTEXITCODE -ne 0) { throw "Upload failed for $name (curl exit $LASTEXITCODE)" }
+            } finally { Pop-Location }
             Write-Output "Uploaded $name"
           }
           Write-Output "Published $tag (prerelease=$prerelease)"
