@@ -169,8 +169,8 @@ function assertProtectedMcpUnchanged(value, visited = new WeakSet()) {
   if (!value || typeof value !== 'object' || visited.has(value)) return;
   visited.add(value);
   const name = input => typeof input === 'string' ? input.trim().toLowerCase().replaceAll('_', '-') : '';
-  const protectedName = input => ['database', 'text-to-sql'].includes(name(input));
-  if (['somnus-database', 'somnus-text-to-sql'].includes(name(value.id)) ||
+  const protectedName = input => ['database', 'text-to-sql', 'feedback-records'].includes(name(input));
+  if (['somnus-database', 'somnus-text-to-sql', 'somnus-feedback-records'].includes(name(value.id)) ||
       ((value.name === '@deepseek-ai/dsh-mcp-client' || value.name === undefined) && protectedName(value.config?.serverName)) ||
       ((value.name === '@deepseek-ai/dsh-mcp-manager' || value.id === 'mcp-manager') &&
         Object.keys(value.config?.servers ?? {}).some(protectedName))) throw new Error('插件尝试覆盖 Somnus 内置 MCP。');
