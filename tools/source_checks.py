@@ -56,6 +56,9 @@ def main():
         'desktop/dsh_next/host/native-host-cookies.test.mjs')
     run('node', '--test', 'desktop/dsh_next/client/task-windows-only.test.mjs')
     run('node', '--test', 'desktop/dsh_next/source-build.test.mjs', 'desktop/dsh_next/source-overlay.test.mjs')
+    run('node', '--test', 'tools/bump_version.test.mjs')
+    # The two version sources must agree in the tree, not only after a bump.
+    run('node', 'tools/bump_version.mjs', '--check')
     run('node', '--test', 'plugins-ui/somnus-feedback/plugin.test.mjs')
     run('node', '--test', 'plugins-ui/somnus-home/homeExpansion.test.mjs', 'plugins-ui/somnus-home/homePhaseOne.test.mjs')
     tsc = 'page_design/frontend/node_modules/typescript/bin/tsc'
