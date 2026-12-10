@@ -41,6 +41,15 @@ jobs:
           if ($tag.Substring(1) -ne $version) {
             throw "Tag $tag does not match electron/package.json version $version; bump the version before tagging"
           }
+          # app_version.py is what the backend reports in /api/health, so a tag that
+          # skips it ships an installer whose own version string contradicts the tag.
+          $source = Get-Content -LiteralPath app_version.py -Raw
+          if ($source -notmatch "APP_VERSION = '([^']*)'") {
+            throw 'Cannot read APP_VERSION from app_version.py'
+          }
+          if ($Matches[1] -ne $version) {
+            throw "app_version.py reports $($Matches[1]) but the tag says $version; run node tools/bump_version.mjs"
+          }
           Write-Output "Tag and product version agree: $version"
       - uses: actions/setup-python@v5
         with:
