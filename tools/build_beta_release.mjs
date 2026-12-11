@@ -24,6 +24,17 @@ export function validatePublicLintPolicy(policy){
       new Set(entry.codes).size!==entry.codes.length||!entry.codes.every(code=>['url-credentials','private-key'].includes(code))||
       typeof entry.public_source!=='string'||!entry.public_source.startsWith('https://')||
       typeof entry.reason!=='string'||!entry.reason.trim())throw new Error('Invalid exact public lint exception: '+name);
+    if(entry.alternatives!==undefined){
+      if(!Array.isArray(entry.alternatives)||entry.alternatives.length===0||entry.alternatives.length>4)throw new Error('Invalid public lint alternatives: '+name);
+      const seen=new Set([entry.sha256]);
+      for(const alternative of entry.alternatives){
+        if(!alternative||Object.keys(alternative).sort().join(',')!=='public_source,reason,sha256'||
+          !/^[a-f0-9]{64}$/.test(alternative.sha256)||seen.has(alternative.sha256)||
+          typeof alternative.public_source!=='string'||!alternative.public_source.startsWith('https://')||
+          typeof alternative.reason!=='string'||!alternative.reason.trim())throw new Error('Invalid exact public lint alternative: '+name);
+        seen.add(alternative.sha256);
+      }
+    }
   }
   return policy;
 }
@@ -72,7 +83,7 @@ export function lintText(text){
 }
 export function lintPayloadText(name,bytes,scope='file'){
   const problems=lintText(bytes.toString('utf8')),entry=PUBLIC_LINT.files[scope+':'+name];
-  if(entry&&createHash('sha256').update(bytes).digest('hex')===entry.sha256)
+  if(entry&&[entry,...(entry.alternatives||[])].some(candidate=>createHash('sha256').update(bytes).digest('hex')===candidate.sha256))
     return problems.filter(code=>!entry.codes.includes(code));
   return problems;
 }

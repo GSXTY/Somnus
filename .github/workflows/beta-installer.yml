@@ -126,6 +126,8 @@ jobs:
         shell: pwsh
         run: |
           $report = Get-Content -LiteralPath $env:SOMNUS_SOURCE_REPORT -Raw | ConvertFrom-Json
+          node tools/beta_lint_report.mjs $report.application (Join-Path $env:RUNNER_TEMP 'beta-lint-report.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/build_beta_release.mjs stage --source $report.application --source-report $env:SOMNUS_SOURCE_REPORT --output $env:SOMNUS_BETA_STAGE
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/build_beta_release.mjs build --staged $env:SOMNUS_BETA_STAGE --output $env:SOMNUS_BETA_OUTPUT
@@ -148,6 +150,7 @@ jobs:
             ${{ env.SOMNUS_BETA_OUTPUT }}/preflight.json
             ${{ env.SOMNUS_BETA_OUTPUT }}/nsis-build.log
             ${{ env.SOMNUS_BETA_OUTPUT }}/build-command.json
+            ${{ runner.temp }}/beta-lint-report.json
             ${{ env.SOMNUS_SOURCE_REPORT }}
           if-no-files-found: ignore
       # These are generated solely from the locked public Chromium npm sources.
