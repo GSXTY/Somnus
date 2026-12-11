@@ -171,8 +171,8 @@ Issue-type and module aggregates return the top 20 nonblank labels.
 records, so a chart must not claim its displayed slices cover every record.
 
 The current review uses the existing entry 2 and original server account login.
-An explicitly authorized profile-bound legacy copy is described in
-`docs/LOCAL_LEGACY_FEEDBACK_TEST.md`. The separate sandbox launcher is not part of
+An explicitly authorized profile-bound legacy copy is a separate local test setup
+and is not part of this workflow. The separate sandbox launcher is not part of
 this workflow. No production deployment or historical upload is performed.
 
 

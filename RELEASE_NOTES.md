@@ -1,4 +1,21 @@
-# Somnus v0.3.0-beta.9
+# Somnus v0.3.0-beta.11
+
+Windows x64 内部测试版，2026-12-09 发布。请在[发布页](https://github.com/GSXTY/Somnus-Releases/releases/tag/v0.3.0-beta.11)下载 `Somnus-Setup-0.3.0-beta.11-windows-x64.exe`，同名 `.sha256` 文件用于校验下载内容。
+
+- 运营总览改进。
+- App 反馈与人工反馈处理流程。
+- 用户联系方式和绑定设备型号展示。
+- 默认服务器配置。
+
+构建来源为提交 `24c4eed792d80b874e823d72606bf6e693a6c1e7`。安装包 570,888,732 字节，SHA-256 `a364863b49b9ea3c778175a7d28b452e93ebbf10524fc7f3610c1f2471a2f49e`。安装包未签名；隔离环境中的全新安装与覆盖升级验收尚未完成，本版本仅用于内部体验与反馈。
+
+## v0.3.0-beta.10
+
+Windows x64 内部测试版，2026-12-04 发布。下载 `Somnus-Setup-0.3.0-beta.10-windows-x64.exe`，附 SHA-256 校验文件、自动更新清单和构建来源记录。
+
+构建来源为提交 `fb64ac9af319cee118e3836529b550fb9e6c2653`。安装包未签名；安装、升级保留配置及启动验收尚未完成，本版本仅用于内部体验与反馈。
+
+## v0.3.0-beta.9
 
 Windows x64 桌面试用版。请在[发布页](https://github.com/GSXTY/Somnus-Releases/releases/tag/v0.3.0-beta.9)下载 `Somnus-Setup-0.3.0-beta.9-windows-x64.exe`；同名 `.sha256` 文件用于校验下载内容。
 
