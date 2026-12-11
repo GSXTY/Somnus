@@ -139,9 +139,18 @@ test('source-build provenance rejects sibling-prefix applications, not just diff
   await assert.rejects(stageRuntime({source:f.source,output:f.output,version,sourceReport:f.report}),/escaped its build workspace/);
 });
 
-test('manual CI performs an actual source build and NSIS artifact build without publishing or local candidate inputs',async()=>{
+test('CI builds real source and publishes only explicit tag or manual intent after verifying all assets',async()=>{
   const workflow=await readFile(new URL('../.github/workflows/beta-installer.yml',import.meta.url),'utf8');
-  assert.ok(workflow.includes('workflow_dispatch:'));assert.ok(!/\n  (?:push|pull_request|schedule):/.test(workflow));
+  assert.ok(workflow.includes('workflow_dispatch:'));assert.ok(!/\n  (?:pull_request|schedule):/.test(workflow));
+  assert.match(workflow,/push:\s*\n\s+tags:\s*\n\s+- 'v\*'/);
+  assert.match(workflow,/publish_release:[\s\S]*?type: boolean\s*\n\s+default: false/);
+  assert.ok(workflow.includes("if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)"));
+  assert.ok(workflow.includes('draft                  = $true'));
+  assert.ok(workflow.includes('@($exe, $digest, $metadata, $provenance)'));
+  assert.ok(workflow.includes('Get-FileHash -LiteralPath $exe -Algorithm SHA256'));
+  assert.ok(workflow.includes('$proof.product_source_commit -ne $env:GITHUB_SHA'));
+  assert.ok(workflow.indexOf('foreach ($file in @($exe, $digest, $metadata, $provenance))') < workflow.indexOf('$complete = @{ draft = $false }'));
+  assert.ok(workflow.includes('node plugins-ui/somnus-feedback/build.mjs'));
   assert.ok(workflow.includes('contents: read'));assert.ok(!workflow.includes('contents: write'));
   assert.ok(workflow.includes('source-build.mjs --build'));assert.ok(workflow.includes('--source $report.application --source-report'));
   assert.ok(workflow.includes('build_beta_release.mjs build --staged'));assert.ok(workflow.includes('actions/upload-artifact@v4'));
