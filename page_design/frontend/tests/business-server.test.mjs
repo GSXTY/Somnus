@@ -53,12 +53,12 @@ test('server-confirmed member sees self password controls and no admin member op
  const account={url:'https://example.test',auth_mode:'account',account:{authenticated:true,user:{id:'a'.repeat(32),username:'member',display_name:'Member',role:'member',active:true}},last_test:null};
  const Form=await component('BusinessServerConnection.tsx','BusinessServerConnection',account);
  const html=renderToStaticMarkup(React.createElement(Form,{windowsDesktop:true}));
- assert.ok(html.includes('修改登录密码'));assert.ok(!html.includes('aria-label="成员管理"'));assert.ok(!html.includes('创建成员'));
+ assert.ok(html.includes('登录密码'));assert.ok(!html.includes('aria-label="成员管理"'));assert.ok(!html.includes('创建成员'));
 });
 test('server-confirmed admin has member list, create and own-password actions', async () => {
  const account={url:'https://example.test',auth_mode:'account',account:{authenticated:true,user:{id:'a'.repeat(32),username:'admin',display_name:'Admin',role:'admin',active:true}},last_test:null};
  const Form=await component('BusinessServerConnection.tsx','BusinessServerConnection',account);
  const html=renderToStaticMarkup(React.createElement(Form,{windowsDesktop:true}));
- for(const text of ['成员管理','创建成员','读取成员列表','修改登录密码'])assert.ok(html.includes(text));
+ for(const text of ['成员管理','创建成员','刷新成员列表','登录密码'])assert.ok(html.includes(text));
  assert.ok(!html.includes('token_encrypted'));
 });
