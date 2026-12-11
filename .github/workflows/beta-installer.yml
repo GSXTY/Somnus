@@ -5,6 +5,11 @@ name: Beta installer (tag or manual)
 #   - workflow_dispatch               -> build only, artifacts kept for review
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish verified assets after all build gates pass'
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -87,6 +92,10 @@ jobs:
           python -B tools/source_checks.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm --dir page_design/frontend build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # source-overlay copies dist; rebuild the feedback plugin from this commit.
+          node plugins-ui/somnus-feedback/build.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build the actual product backend and pinned source application
         timeout-minutes: 60
         shell: pwsh
@@ -126,6 +135,8 @@ jobs:
         shell: pwsh
         run: |
           $report = Get-Content -LiteralPath $env:SOMNUS_SOURCE_REPORT -Raw | ConvertFrom-Json
+          node tools/beta_lint_report.mjs $report.application (Join-Path $env:RUNNER_TEMP 'beta-lint-report.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/build_beta_release.mjs stage --source $report.application --source-report $env:SOMNUS_SOURCE_REPORT --output $env:SOMNUS_BETA_STAGE
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/build_beta_release.mjs build --staged $env:SOMNUS_BETA_STAGE --output $env:SOMNUS_BETA_OUTPUT
@@ -149,6 +160,7 @@ jobs:
             ${{ env.SOMNUS_BETA_OUTPUT }}/nsis-build.log
             ${{ env.SOMNUS_BETA_OUTPUT }}/build-command.json
             ${{ env.SOMNUS_SOURCE_REPORT }}
+            ${{ runner.temp }}/beta-lint-report.json
           if-no-files-found: ignore
       # These are generated solely from the locked public Chromium npm sources.
       # Keep the exact bytes for review when their hash-bound lint exception changes.
@@ -164,13 +176,12 @@ jobs:
             ${{ env.SOMNUS_PUBLIC_DEVTOOLS }}/entrypoints/lighthouse_worker/lighthouse_worker.js
           if-no-files-found: ignore
 
-  # Tags publish the verified installer. Manual runs stop at the artifacts above
-  # so a release is never created by accident.
+  # Manual publication requires the explicit publish_release input. Default is artifacts only.
   # Requires a RELEASES_TOKEN secret with write access to GSXTY/Somnus-Releases:
   # the token issued for this repository cannot publish into another one.
   publish:
     needs: package
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
     runs-on: windows-latest
     permissions:
       contents: read
@@ -187,13 +198,26 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:RELEASES_TOKEN)) {
             throw 'Missing RELEASES_TOKEN secret with write access to GSXTY/Somnus-Releases'
           }
-          $tag = $env:GITHUB_REF_NAME
-          $version = $tag.Substring(1)
           $folder = Join-Path $env:GITHUB_WORKSPACE 'publish'
+          $metadataFiles = @(Get-ChildItem -LiteralPath $folder -Filter 'Somnus-Update-*-windows-x64.json' -File)
+          if ($metadataFiles.Count -ne 1) { throw 'Exactly one update metadata asset is required' }
+          $metadata = $metadataFiles[0].FullName
+          $update = Get-Content -LiteralPath $metadata -Raw | ConvertFrom-Json
+          $version = $update.version
+          if ($version -notmatch '^0\.3\.0-beta\.[1-9][0-9]*$') { throw 'Unexpected beta version in metadata' }
+          $tag = 'v' + $version
+          if ($env:GITHUB_REF -like 'refs/tags/*' -and $env:GITHUB_REF_NAME -ne $tag) { throw 'Tag and metadata disagree' }
           $exe = Join-Path $folder "Somnus-Setup-$version-windows-x64.exe"
           if (!(Test-Path -LiteralPath $exe)) { throw "Installer for $version was not produced: $exe" }
           $digest = $exe + '.sha256'
           if (!(Test-Path -LiteralPath $digest)) { throw "Installer digest is missing: $digest" }
+          $provenance = Join-Path $folder 'release-provenance.json'
+          $proof = Get-Content -LiteralPath $provenance -Raw | ConvertFrom-Json
+          $actual = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $digestLine = (Get-Content -LiteralPath $digest -Raw).Trim()
+          if ($digestLine -ne ($actual + '  ' + [IO.Path]::GetFileName($exe))) { throw 'Installer digest does not match' }
+          if ($update.schema_version -ne 1 -or $update.app_id -ne 'com.vvfly.somnusnext' -or $update.arch -ne 'x64' -or $update.install_contract -ne 'wait-parent-pid-v1' -or $update.installer.name -ne [IO.Path]::GetFileName($exe) -or $update.installer.sha256 -ne $actual -or $update.installer.size -ne (Get-Item -LiteralPath $exe).Length) { throw 'Update metadata does not match the installer' }
+          if ($proof.version -ne $version -or $proof.secret_lint_passed -ne $true -or $proof.installer_created -ne $true -or $proof.product_source_commit -ne $env:GITHUB_SHA) { throw 'Provenance does not match this clean build' }
 
           # The updater only accepts a prerelease when the client version carries a
           # prerelease segment, so this flag must follow the version, never the mood.
@@ -206,7 +230,7 @@ jobs:
           $body = @{
             tag_name               = $tag
             name                   = $tag
-            draft                  = $false
+            draft                  = $true
             prerelease             = $prerelease
             generate_release_notes = $true
           } | ConvertTo-Json
@@ -215,9 +239,9 @@ jobs:
             -Headers $headers -Body $body -ContentType 'application/json'
           $upload = ($release.upload_url -replace '\{\?.*\}', '')
 
-          foreach ($file in @($exe, $digest)) {
+          foreach ($file in @($exe, $digest, $metadata, $provenance)) {
             $name = [IO.Path]::GetFileName($file)
-            $url = "$upload?name=$([uri]::EscapeDataString($name))"
+            $url = "${upload}?name=$([uri]::EscapeDataString($name))"
             # curl.exe streams the installer instead of buffering a few hundred MB
             # in memory, and it fails loudly on a non-2xx upload. Run from the
             # folder and pass a bare file name so no backslash reaches curl.
@@ -233,5 +257,7 @@ jobs:
             } finally { Pop-Location }
             Write-Output "Uploaded $name"
           }
+          $complete = @{ draft = $false } | ConvertTo-Json
+          Invoke-RestMethod -Method Patch -Uri $release.url -Headers $headers -Body $complete -ContentType 'application/json' | Out-Null
           Write-Output "Published $tag (prerelease=$prerelease)"
 

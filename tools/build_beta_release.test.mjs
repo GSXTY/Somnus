@@ -10,18 +10,19 @@ import {BUSINESS_DEFAULT_INPUTS} from '../desktop/dsh_next/business-deployment.m
 import {allowedRuntimePath,forbiddenPath,lintText,lintPayloadText,releaseNames,updateMetadata,MAX_INSTALLER_BYTES,
   inventory,stageRuntime,verifyStaged,sha,assertIndependent,validatePublicLintPolicy,readPrepackagedElectronVersion} from './build_beta_release.mjs';
 import {readArchive} from '../desktop/dsh_next/release-preview.mjs';
+import {lintReport} from './beta_lint_report.mjs';
 
 const version='0.3.0-beta.10';
 const shell=['Somnus.exe','chrome_100_percent.pak','chrome_200_percent.pak','d3dcompiler_47.dll','dxcompiler.dll','dxil.dll',
   'ffmpeg.dll','icudtl.dat','LICENSE.electron.txt','LICENSES.chromium.html','resources.pak','snapshot_blob.bin',
   'v8_context_snapshot.bin','version','vk_swiftshader.dll','vk_swiftshader_icd.json','vulkan-1.dll'];
 async function put(root,name,content='public runtime fixture'){const file=join(root,name);await mkdir(join(file,'..'),{recursive:true});await writeFile(file,content)}
-function asar(files){
+function asar(files,unpacked=[]){
   let offset=0;const header={files:{}};
   for(const [name,text]of Object.entries(files)){
     const parts=name.split('/'),leaf=parts.pop();let node=header;
     for(const part of parts)node=node.files[part]??=( {files:{}} );
-    const size=Buffer.byteLength(text);node.files[leaf]={size,offset:String(offset)};offset+=size;
+      const size=Buffer.byteLength(text);node.files[leaf]={size,offset:String(offset),...(unpacked.includes(name)?{unpacked:true}:{})};offset+=size;
   }
   const json=Buffer.from(JSON.stringify(header)),pickle=Buffer.alloc(8+Math.ceil(json.length/4)*4),size=Buffer.alloc(8);
   pickle.writeUInt32LE(pickle.length-4);pickle.writeUInt32LE(json.length,4);json.copy(pickle,8);size.writeUInt32LE(4);size.writeUInt32LE(pickle.length,4);
@@ -172,6 +173,49 @@ async function assertReviewedBytes(qualified,entry,bytes){
     for(const code of lintText(injected))assert.ok(lintPayloadText(name,changed,scope).includes(code),qualified+' '+code);
   }
 }
+
+test('reviewed jose versions exempt only exact public parser bytes, never key material or another scope',async()=>{
+  const policy=validatePublicLintPolicy(JSON.parse(await readFile(new URL('../desktop/dsh_next/release-lint-allowlist.json',import.meta.url),'utf8')));
+  const name='asar:dsh/node_modules/jose/dist/webapi/key/import.js',entry=policy.files[name];
+  assert.deepEqual(entry.codes,['private-key']);
+  for(const version of ['6.2.3','6.3.1']){
+    const bytes=await readFile(new URL('../tests/fixtures/public-jose/'+version+'-import.js.txt',import.meta.url));
+    const candidate=entry.alternatives.find(row=>row.sha256===createHash('sha256').update(bytes).digest('hex'));
+    assert.ok(candidate);assert.ok(candidate.public_source.includes('/v'+version+'/'));
+    assert.equal((bytes.toString().match(/-----BEGIN PRIVATE KEY-----/g)||[]).length,1);
+    assert.ok(bytes.toString().includes('pkcs8.indexOf('));assert.ok(!bytes.toString().includes('-----END PRIVATE KEY-----'));
+    await assertReviewedBytes(name,entry,bytes);
+  }
+  for(const alternatives of [[],[{sha256:'invalid'}],[{...entry.alternatives[0],codes:['provider-key']}],
+    [entry.alternatives[0],entry.alternatives[0]]]){
+    assert.throws(()=>validatePublicLintPolicy({schema_version:1,files:{[name]:{...entry,alternatives}}}),/Invalid/);
+  }
+});
+
+test('lint diagnostics collect every failure as metadata without serializing source or credentials',async t=>{
+  const f=await fixture(t),secret='sk-proj-'+'Z'.repeat(45);
+  await put(f.source,'resources/app.asar',asar({
+    'dsh/node_modules/example/package.json':JSON.stringify({version:'1.2.3'}),
+    'dsh/node_modules/example/a.js':'-----BEGIN PRIVATE KEY-----',
+    'dsh/node_modules/example/b.js':secret,
+    'dsh/node_modules/example/c.js':secret,
+  },['dsh/node_modules/example/c.js']));
+  await put(f.source,'resources/app.asar.unpacked/dsh/node_modules/example/c.js',secret);
+  await put(f.source,'resources/app.asar.unpacked/dsh/node_modules/example/package.json',JSON.stringify({version:'1.2.3'}));
+  const result=await lintReport(f.source);assert.equal(result.unresolved,3);assert.equal(result.matches.length,3);
+  assert.ok(result.matches.every(row=>row.package_version==='1.2.3'&&/^[a-f0-9]{64}$/.test(row.sha256)));
+  assert.ok(!JSON.stringify(result).includes(secret));assert.ok(!JSON.stringify(result).includes('-----BEGIN'));
+  const workflow=await readFile(new URL('../.github/workflows/beta-installer.yml',import.meta.url),'utf8');
+  assert.ok(workflow.indexOf('node tools/beta_lint_report.mjs')<workflow.indexOf('node tools/build_beta_release.mjs stage'));
+  assert.ok(workflow.includes("(Join-Path $env:RUNNER_TEMP 'beta-lint-report.json')"));
+  assert.ok(workflow.includes('${{ runner.temp }}/beta-lint-report.json'));
+  assert.ok(!workflow.includes("SOMNUS_BETA_OUTPUT 'lint-report.json'"));
+  // Diagnostics must not create the directory which NSIS requires to be fresh.
+  const nsisOutput=join(f.root,'beta-installer'),reportFile=join(f.root,'beta-lint-report.json');
+  await writeFile(reportFile,JSON.stringify(result));
+  assert.equal(existsSync(reportFile),true);
+  assert.equal(existsSync(nsisOutput),false);
+});
 const installedArchive=process.env.SOMNUS_RELEASE_REVIEW_ASAR||new URL('../app/resources/app.asar',import.meta.url);
 test('every installed reviewed ASAR exception is byte-bound and injected secret classes always fail',{skip:!existsSync(installedArchive)},async()=>{
   const policy=validatePublicLintPolicy(JSON.parse(await readFile(new URL('../desktop/dsh_next/release-lint-allowlist.json',import.meta.url),'utf8')));

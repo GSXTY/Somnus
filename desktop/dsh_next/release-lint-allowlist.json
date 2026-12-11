@@ -143,7 +143,19 @@
         "private-key"
       ],
       "public_source": "https://registry.npmjs.org/jose/-/jose-6.2.17.tgz",
-      "reason": "Exact bytes verified against integrity-checked public jose@6.2.17 package. The private-key match is only the PKCS#8 PEM header string tested by importPKCS8; no key payload is present."
+      "reason": "Exact bytes verified against integrity-checked public jose@6.2.17 package. The private-key match is only the PKCS#8 PEM header string tested by importPKCS8; no key payload is present.",
+      "alternatives": [
+        {
+          "sha256": "b4e122bd70624cdbca8ca2e002e85540ac6f20e2c5c72c2b4b93e8e8ba4f2f5d",
+          "public_source": "https://github.com/panva/jose/blob/v6.2.3/dist/webapi/key/import.js",
+          "reason": "Reviewed public jose 6.2.3 distribution bytes. The sole private-key marker is the importPKCS8 input-header comparison; no key payload exists. No other path or lint class is exempt."
+        },
+        {
+          "sha256": "bc81b4854abd43d638b341c62218868da86db74f806e0975b4faeabc1870a4bd",
+          "public_source": "https://github.com/panva/jose/blob/v6.3.1/dist/webapi/key/import.js",
+          "reason": "Reviewed public jose 6.3.1 distribution bytes. The sole private-key marker is the importPKCS8 input-header comparison; no key payload exists. No other path or lint class is exempt."
+        }
+      ]
     },
     "asar:dsh/node_modules/normalize-url/readme.md": {
       "sha256": "0a26f06cab8c12af071e3f95867e31ed6b39dc64b8dd84f1cfb01c57f4e795d9",
@@ -267,4 +279,3 @@
     }
   }
 }
-
