@@ -123,23 +123,33 @@ def status(service):
 
 def scheduled_run_once(service):
     """Existing minute timer may drain an explicitly approved queue; never enqueue."""
+    started=time.monotonic()
     result=service.run_once()
     if not database_path(service.store.database).exists():
         return result
-    return dict(result, translation=run_once(service))
+    remaining=int(360-(time.monotonic()-started))
+    if remaining<95:
+        return dict(result,translation=dict(state='time_budget',translated=0,batch_limit=5))
+    return dict(result, translation=run_batch(service,max_seconds=min(240,remaining)))
 
 
-def run_once(service, translator=None):
+def run_once(service, translator=None, *, _batch_lease=None, _success_interval=60):
     """One explicit worker call, at most one paid attempt, no automatic enqueue."""
+    if (_batch_lease is None and _success_interval != 60 or _batch_lease is not None
+            and (type(_success_interval) is not int or not 5 <= _success_interval <= 30)):
+        raise PipelineError('invalid_translation_pacing')
     path = database_path(service.store.database)
     if not path.exists():
         return dict(state='not_initialized')
     now = int(service.store.clock())
-    lease = uuid.uuid4().hex
+    lease = _batch_lease or uuid.uuid4().hex
     with service.store.db(write=True) as db:
         worker = service.store.meta(db, 'worker', {})
         worker_before=dict(worker)
-        if (worker.get('lease_until') or 0) > now:
+        if _batch_lease:
+            if worker.get('lease_id') != lease or (worker.get('lease_until') or 0) <= now:
+                return dict(state='busy')
+        elif (worker.get('lease_until') or 0) > now:
             return dict(state='busy')
         ai = service.store.meta(db, 'ai', {})
         policy = service.store.meta(db, 'validation_policy', {})
@@ -187,7 +197,7 @@ def run_once(service, translator=None):
             outcome = 'completed'
             with service.store.db(write=True) as db:
                 saved = service.store.meta(db, 'ai', {})
-                saved['next_retry_at']=max(saved.get('next_retry_at') or 0,int(service.store.clock())+60)
+                saved['next_retry_at']=max(saved.get('next_retry_at') or 0,int(service.store.clock())+_success_interval)
                 service.store.set_meta(db, 'ai', saved)
             return dict(state='completed', translated=1)
         except PipelineError as error:
@@ -219,6 +229,61 @@ def run_once(service, translator=None):
     finally:
         with service.store.db(write=True) as db:
             worker = service.store.meta(db, 'worker', {})
-            if worker.get('lease_id') == lease:
+            if not _batch_lease and worker.get('lease_id') == lease:
                 restored=dict(worker_before,lease_id=None,lease_until=0)
                 service.store.set_meta(db, 'worker', restored)
+
+
+def run_batch(service, translator=None, *, limit=5, interval=5, max_seconds=240,
+              _sleep=time.sleep, _monotonic=time.monotonic):
+    """Bounded sequential translation drain under one existing global worker lease.
+
+    Existing error cooldowns are never cleared. Only a successful call's normal
+    pacing changes inside this batch; the public single-call CLI stays at 60s.
+    """
+    if (type(limit) is not int or not 1 <= limit <= 5 or type(interval) is not int
+            or not 5 <= interval <= 30 or type(max_seconds) is not int or not 95 <= max_seconds <= 240):
+        raise PipelineError('invalid_translation_batch')
+    if not database_path(service.store.database).exists():
+        return dict(state='not_initialized', translated=0, batch_limit=limit)
+    now=int(service.store.clock());lease=uuid.uuid4().hex
+    with service.store.db(write=True) as db:
+        before=service.store.meta(db,'worker',{})
+        if (before.get('lease_until') or 0)>now:
+            return dict(state='busy',translated=0,batch_limit=limit)
+        service.store.set_meta(db,'worker',dict(before,state='running',lease_id=lease,lease_until=now+600,last_heartbeat_at=now))
+    translated=0;stopped='batch_limit';last=None
+    try:
+        deadline=_monotonic()+max_seconds
+        for index in range(limit):
+            # Provider timeout is capped at 90s. Refuse another call without
+            # room for that timeout and a small finalization reserve.
+            if _monotonic()+95>deadline:
+                stopped='time_budget';break
+            result=run_once(service,translator,_batch_lease=lease,_success_interval=interval)
+            last=result
+            if result.get('state')!='completed':
+                stopped=result.get('state','stopped');break
+            translated+=result.get('translated',0)
+            if index+1==limit:break
+            with service.store.db() as db:
+                ai=service.store.meta(db,'ai',{})
+            wait=max(0,(ai.get('next_retry_at') or 0)-int(service.store.clock()))
+            if wait>interval:
+                stopped='cooldown';break
+            # Integer persisted timestamps can round down by almost a second;
+            # enforce the full successful-call interval in monotonic wall time.
+            pause=max(interval,wait)
+            if _monotonic()+pause+95>deadline:
+                stopped='time_budget';break
+            _sleep(pause)
+        output=dict(state='completed' if translated and stopped in ('batch_limit','idle') else stopped,
+                    translated=translated,batch_limit=limit,stop_reason=stopped)
+        if last and last.get('error_code'):output['error_code']=last['error_code']
+        if last and last.get('next_retry_at'):output['next_retry_at']=last['next_retry_at']
+        return output
+    finally:
+        with service.store.db(write=True) as db:
+            current=service.store.meta(db,'worker',{})
+            if current.get('lease_id')==lease:
+                service.store.set_meta(db,'worker',dict(before,lease_id=None,lease_until=0))
