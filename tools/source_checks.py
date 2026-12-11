@@ -61,6 +61,8 @@ def main():
     run('node', '--test', 'desktop/dsh_next/client/task-windows-only.test.mjs')
     run('node', '--test', 'desktop/dsh_next/source-build.test.mjs', 'desktop/dsh_next/source-overlay.test.mjs')
     run('node', '--test', 'tools/bump_version.test.mjs')
+    run('node', '--test', 'tools/build/account-center-patch.test.mjs')
+    run(sys.executable, '-B', 'tools/build/test_account_center_install.py')
     # The two version sources must agree in the tree, not only after a bump.
     run('node', 'tools/bump_version.mjs', '--check')
     run('node', '--test', 'plugins-ui/somnus-feedback/plugin.test.mjs')
