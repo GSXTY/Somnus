@@ -35,6 +35,7 @@ def create_router(service):
                 else:result=await run_in_threadpool(getattr(service.store,op),ident,actor['id'],body)
             elif op=='overview':result=await run_in_threadpool(service.overview,params,actor)
             elif op=='items':result=await run_in_threadpool(service.items,params,actor)
+            elif op=='operation_records':result=await run_in_threadpool(service.operation_records,params,actor)
             elif op=='handling_events':result=await run_in_threadpool(service.handling_events,ident,params,actor)
             else:
                 if params:raise PipelineError('invalid_filter')
@@ -52,6 +53,8 @@ def create_router(service):
             return packet(result)
         except (PipelineError,AccountError) as error:return packet({'error':{'code':error.code,'message':error.code}},getattr(error,'status',503))
         except (OSError,sqlite3.Error):return packet({'error':{'code':'pipeline_unavailable','message':'Pipeline storage unavailable'}},503)
+    @router.get('/operation-records')
+    async def operation_records(request:Request):return await dispatch(request,'operation_records')
     @router.get('/assignees')
     async def assignees(request:Request):return await dispatch(request,'assignees')
     @router.post('/items/{ident}/handling')
@@ -85,7 +88,7 @@ def method_allowed(path,method):
     import re
     if not path.startswith(PREFIX+'/'):return False
     suffix=path[len(PREFIX)+1:]
-    if suffix in ('overview','items','service-status','assignees'):return method=='GET'
+    if suffix in ('overview','items','service-status','assignees','operation-records'):return method=='GET'
     if re.fullmatch(r'items/[a-f0-9]{32}/handling',suffix):return method=='POST'
     if re.fullmatch(r'items/[a-f0-9]{32}/handling/events',suffix):return method=='GET'
     if re.fullmatch(r'items/[a-f0-9]{32}/handling/operations/[A-Za-z0-9_-]{16,100}',suffix):return method=='GET'

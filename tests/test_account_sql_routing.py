@@ -126,7 +126,7 @@ class AccountSqlRoutingTests(unittest.TestCase):
         self.assertTrue(self.store.routing_enabled())
 
     def test_sql_mcp_inventory_and_actual_builtin_calls_share_dynamic_adapter(self):
-        self.assertEqual(available_data_mcp_names(self.remote),('database',))
+        self.assertEqual(available_data_mcp_names(self.remote),('database','feedback-records'))
         mcp=WebDataMcp(self.remote,threading.Event(),DATABASE_MCP)
         with patch('ai_assistant.external_tools.run',side_effect=AssertionError('MCP must not use local SQL')):
             result=mcp.call(EXECUTE_SQL,{'sql':'SELECT id FROM orders'})
@@ -134,7 +134,7 @@ class AccountSqlRoutingTests(unittest.TestCase):
         self.assertTrue(any(request.full_url.endswith('/api/sql/query') for request in self.calls))
         self.store.data_routing({'enabled':False})
         with patch('ai_assistant.external_tools.SqlSettings.from_env',return_value=SimpleNamespace(allowed_tables=())):
-            self.assertEqual(available_data_mcp_names(self.remote),())
+            self.assertEqual(available_data_mcp_names(self.remote),('feedback-records',))
 
     def test_account_sql_does_not_enable_or_route_deep_tools(self):
         names={item['name'] for item in external_tools.configured_data_tools(self.remote,None,attached=True)}

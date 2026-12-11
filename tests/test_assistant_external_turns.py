@@ -358,8 +358,8 @@ class ExternalTurnsTest(unittest.TestCase):
         remote = type('UnavailableGateway', (), {'mode': 'invalid'})()
         issued = self.service.dsh_next_runtime.open(remote)
         tokens = {row['id']: row['token'] for row in issued['data_servers']}
-        self.assertEqual(set(tokens), {'database', 'text-to-sql'})
-        self.assertEqual(len(set(tokens.values())), 2)
+        self.assertEqual(set(tokens), {'database', 'text-to-sql', 'feedback-records'})
+        self.assertEqual(len(set(tokens.values())), len(tokens))
 
         def call(server, token, method, params=None):
             body = {'jsonrpc': '2.0', 'id': 'test', 'method': method, 'params': params or {}}
@@ -377,21 +377,32 @@ class ExternalTurnsTest(unittest.TestCase):
             self.assertEqual([tool['name'] for tool in call(server, token, 'tools/list')['tools']], names)
             result = call(server, token, 'tools/call', {'name': names[0]})
             self.assertTrue(result['isError'])
+        self.assertEqual(call('feedback-records', tokens['feedback-records'], 'initialize')['serverInfo']['name'], 'feedback-records')
+        self.assertEqual(call('feedback-records', tokens['feedback-records'], 'tools/list')['tools'], [])
+        result = call('feedback-records', tokens['feedback-records'], 'tools/call',
+                      {'name': 'get_my_handled_app_feedback', 'arguments': {}})
+        self.assertTrue(result['isError'])
         denied('database', tokens['text-to-sql'])
+        denied('database', tokens['feedback-records'])
+        denied('feedback-records', tokens['database'])
         self.assertTrue(self.service.dsh_next_runtime.close(issued['id']))
         denied('database', tokens['database'])
 
     def _assert_company_web_mcp_split(self):
         issued = self.service.start_company_web_runtime()
         tokens = {entry['id']: entry['token'] for entry in issued['data_servers']}
-        self.assertEqual(set(tokens), {'database', 'text-to-sql'})
-        self.assertEqual(len(set([issued['token'], issued['data']['token'], *tokens.values()])), 4)
+        self.assertEqual(set(tokens), {'database', 'text-to-sql', 'feedback-records'})
+        self.assertEqual(len(set([issued['token'], issued['data']['token'], *tokens.values()])), len(tokens) + 2)
         def call(server, method, params=None, *, token=None):
             body = {'jsonrpc': '2.0', 'id': 'test', 'method': method, 'params': params or {}}
             return self.service.dispatch_company_web_mcp(issued['id'], token or tokens[server], body, server)['result']
 
         def invoke(server, name, arguments):
             return call(server, 'tools/call', {'name': name, 'arguments': arguments})
+
+        self.assertEqual(call('feedback-records', 'initialize')['serverInfo']['name'], 'feedback-records')
+        self.assertEqual(call('feedback-records', 'tools/list')['tools'], [])
+        self.assertTrue(invoke('feedback-records', 'get_my_handled_app_feedback', {})['isError'])
 
         def denied(server, token=None):
             with self.assertRaises(AssistantError) as rejected:

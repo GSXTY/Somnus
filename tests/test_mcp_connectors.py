@@ -33,7 +33,7 @@ class McpRegistryTests(unittest.TestCase):
             registry = Registry(directory, data_builtins=inventory)
             self.addCleanup(registry.close)
             slots = registry.list()['servers']
-            self.assertEqual([s['id'] for s in slots], ['database', 'text-to-sql'])
+            self.assertCountEqual([s['id'] for s in slots], ['database', 'text-to-sql', 'feedback-records'])
             for server in slots:
                 self.assertTrue(server['builtin'] and server['runtime_managed'])
                 self.assertEqual(server['status'], 'unavailable')

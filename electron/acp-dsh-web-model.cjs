@@ -23,6 +23,7 @@ const DATA_TOKEN_VARIABLE = 'DSH_SOMNUS_WEB_DATA_TOKEN';
 const DATA_CONNECTORS = {
   database: { id: 'somnus-database', tokenVariable: 'DSH_SOMNUS_DATABASE_MCP_TOKEN' },
   'text-to-sql': { id: 'somnus-text-to-sql', tokenVariable: 'DSH_SOMNUS_TEXT_TO_SQL_MCP_TOKEN' },
+  'feedback-records': { id: 'somnus-feedback-records', tokenVariable: 'DSH_SOMNUS_FEEDBACK_RECORDS_MCP_TOKEN' },
 };
 const DEEPSEEK_FLASH_MODELS = new Set(['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']);
 const DEEPSEEK_PRO_MODELS = new Set(['deepseek-v4-pro']);

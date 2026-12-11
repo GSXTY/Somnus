@@ -187,13 +187,17 @@ function createProjectClient(origin, token) {
       const { data_servers: dataServersConfig, data: legacyData, ...modelConfig } = config;
       let dataServers;
       if (dataServersConfig !== undefined) {
-        const ids = new Set(['database', 'text-to-sql']);
-        if (!Array.isArray(dataServersConfig) || ![0, 2].includes(dataServersConfig.length) ||
+        const ids = new Set(['database', 'text-to-sql', 'feedback-records']);
+        if (!Array.isArray(dataServersConfig) || ![0, 2, 3].includes(dataServersConfig.length) ||
             dataServersConfig.some(server => !server || !ids.delete(server.id) ||
               typeof server.token !== 'string' || !/^[a-f0-9]{64}$/.test(server.token)) ||
             new Set([config.token, ...dataServersConfig.map(server => server.token)]).size !== dataServersConfig.length + 1) {
           await dispose().catch(() => {});
           throw new AcpError('公司数据 MCP 启动参数无效。');
+        }
+        if (dataServersConfig.length && (ids.has('database') || ids.has('text-to-sql'))) {
+          await dispose().catch(() => {});
+          throw new AcpError('Invalid built-in MCP capabilities');
         }
         dataServers = dataServersConfig.map(({ id, token: serverToken }) =>
           ({ id, endpoint: endpoint + '/mcp/' + id, token: serverToken }));
