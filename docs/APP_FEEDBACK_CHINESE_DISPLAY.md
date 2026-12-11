@@ -18,9 +18,9 @@
 
 首次只显式批准 1 次补译试运行。预算是 sidecar 中的绝对累计上限，不是每次重启或重复执行就增加一次额度；任务、付费开始标记与调用次数均持久保存。请求结果不确定时进入 `needs_review`，不会自动再次付费重试。
 
-现有服务器每分钟 worker 在完成分类后，最多尝试 1 条已经批准的补译任务；没有 sidecar 或没有批准预算时不付费，也不自动扫描全库建立队列。分类和补译共享 worker 租约、服务器 profile、输出预算、限流与认证熔断。人工不需要为每条反馈点击翻译。
+现有服务器使用同一个分钟 timer 和单并发 worker，分类/同步流程保持原样；安装有界批次优化后，每轮最多顺序处理 5 条已经批准的补译任务，成功请求之间至少间隔 5 秒。补译窗口最多 240 秒，且分类/同步与补译合计使用至多 360 秒调度窗口；开始每条请求前预留 90 秒请求超时与 5 秒提交余量。没有 sidecar 或没有批准预算时不付费，也不自动扫描全库建立队列。整批持有原有全局 worker 租约，其他分类和补译调用只能返回 busy。分类和补译仍共享服务器 profile、输出预算、限流与认证熔断。人工不需要为每条反馈点击翻译。
 
-命令行保留显式的 `translate-enqueue --limit 1 --budget 1`、`translate-run-once`、`translate-status`。补译候选扫描每窗口最多 1000 条，返回 `scanned` 和 `next_scan_offset`，可通过 `--scan-offset` 明确继续后面的窗口。扩大历史批次必须显式批准预算，不能将本次试运行描述为全部历史摘要已翻译。
+命令行保留显式的 `translate-enqueue --limit 1 --budget 1`、`translate-run-once`、`translate-status`。单次 `translate-run-once` 仍只处理一条，成功后 60 秒常规间隔不变；仅现有定时 worker 的有界补译批次使用 5 秒成功间隔。已存在的任何 60/300 秒冷却不会被清零；请求期间新写入的冷却也通过 max(existing, new) 保留。429、认证失败、结果不明、验证熔断、预算不足或租约忙碌会立即停止本批，返回真实停止状态及已成功条数，不把部分失败描述成整批成功。补译候选扫描每窗口最多 1000 条，返回 `scanned` 和 `next_scan_offset`，可通过 `--scan-offset` 明确继续后面的窗口。扩大历史批次必须显式批准预算，不能将本次试运行描述为全部历史摘要已翻译。
 
 ## 限制与部署
 
@@ -35,3 +35,9 @@
 ```powershell
 python -B -m unittest tests.test_app_feedback_translation tests.test_app_feedback_server_pipeline tests.test_app_feedback_presentation
 ```
+
+## 补译批次优化交付
+
+优化只替换 `data_gateway/app_feedback_pipeline/translation.py`，不重新入队、不扩大已批准预算、不变更累计上限100、不重启网关，也不新增 worker/cron。部署先暂停原 timer，等待正在处理的 worker 自然退出；超时则不换代码并恢复 timer，不能终止正在付费请求。预检要求实际 worker 的 TimeoutStartUSec 和 RuntimeMaxUSec 均为至少420秒或 infinity；未知或更短配置拒绝升级，不擅自修改服务超时。成功后原队列继续，仍由原 timer 单并发运行。
+
+优化后的 translation.py 会使旧的一次性补齐运行包（PR22）整模块指纹检查拒绝执行；该旧工具不是本次升级或既有队列排空的依赖。查询进度继续使用原服务完整环境下既有 translate-status，不要重入队或再次批准预算。真实服务器升级需部署负责人上传执行；源码和合成测试通过不代表服务器已安装。
